@@ -1,8 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import Cropper, { type Area } from "react-easy-crop";
-import "react-easy-crop/react-easy-crop.css";
+import ReactCrop, {
+  centerCrop,
+  convertToPercentCrop,
+  makeAspectCrop,
+  type Crop as ImageCrop,
+  type PixelCrop,
+} from "react-image-crop";
+import "react-image-crop/dist/ReactCrop.css";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -21,8 +27,6 @@ import {
   QrCode,
   RefreshCw,
   X,
-  ZoomIn,
-  ZoomOut,
 } from "lucide-react";
 
 import { calculateQuote } from "@/lib/pricing";
@@ -44,12 +48,46 @@ import {
 } from "@/lib/types";
 
 type Tab = "queue" | "rates" | "qr" | "activity";
-type Crop = (Area & { naturalWidth: number; naturalHeight: number }) | null;
+type Crop = (PixelCrop & { naturalWidth: number; naturalHeight: number }) | null;
 
 const DEFAULT_CROP: Crop = null;
 
-function clamp(value: number, min: number, max: number): number {
-  return Math.min(max, Math.max(min, value));
+function makeDefaultSelection(
+  aspect: number,
+  naturalWidth: number,
+  naturalHeight: number,
+): ImageCrop {
+  return centerCrop(
+    makeAspectCrop({ unit: "%", width: 88 }, aspect, naturalWidth, naturalHeight),
+    naturalWidth,
+    naturalHeight,
+  );
+}
+
+function selectionFromCrop(crop: Crop): ImageCrop | undefined {
+  if (!crop || !crop.naturalWidth || !crop.naturalHeight) return undefined;
+  return convertToPercentCrop(
+    { unit: "px", x: crop.x, y: crop.y, width: crop.width, height: crop.height },
+    crop.naturalWidth,
+    crop.naturalHeight,
+  );
+}
+
+function cropFromSelection(
+  selection: ImageCrop,
+  naturalWidth: number,
+  naturalHeight: number,
+): Crop {
+  if (!naturalWidth || !naturalHeight) return null;
+  return {
+    unit: "px",
+    x: (selection.x / 100) * naturalWidth,
+    y: (selection.y / 100) * naturalHeight,
+    width: (selection.width / 100) * naturalWidth,
+    height: (selection.height / 100) * naturalHeight,
+    naturalWidth,
+    naturalHeight,
+  };
 }
 
 interface RateInputs {
@@ -261,13 +299,11 @@ export default function Dashboard({
   const [customerUrl, setCustomerUrl] = useState("");
   const [crops, setCrops] = useState<Record<number, Crop>>({});
   const [croppingPhoto, setCroppingPhoto] = useState<Photo | null>(null);
-  const [cropPosition, setCropPosition] = useState({ x: 0, y: 0 });
-  const [cropZoom, setCropZoom] = useState(1);
+  const [cropSelection, setCropSelection] = useState<ImageCrop | undefined>(undefined);
   const [cropArea, setCropArea] = useState<Crop>(DEFAULT_CROP);
-  const [cropKey, setCropKey] = useState(0);
+  const [cropImageSize, setCropImageSize] = useState({ width: 0, height: 0 });
   const [pdfUrl, setPdfUrl] = useState("");
   const printFrame = useRef<HTMLIFrameElement>(null);
-  const cropMediaSize = useRef({ width: 0, height: 0 });
 
   const selected = useMemo(
     () => orders.find((order) => order.code === selectedCode) ?? null,
@@ -497,31 +533,51 @@ export default function Dashboard({
   }
 
   function openCrop(photo: Photo) {
-    cropMediaSize.current = { width: 0, height: 0 };
-    setCropPosition({ x: 0, y: 0 });
-    setCropZoom(1);
+    setCropImageSize({ width: 0, height: 0 });
+    setCropSelection(undefined);
     setCropArea(crops[photo.id] ?? DEFAULT_CROP);
-    setCropKey((previous) => previous + 1);
     setCroppingPhoto(photo);
+  }
+
+  function handleCropImageLoad(event: React.SyntheticEvent<HTMLImageElement>) {
+    const { naturalWidth, naturalHeight } = event.currentTarget;
+    if (!naturalWidth || !naturalHeight) return;
+    setCropImageSize({ width: naturalWidth, height: naturalHeight });
+    setCropSelection(
+      selectionFromCrop(cropArea) ??
+        makeDefaultSelection(cropAspectForSettings(draft), naturalWidth, naturalHeight),
+    );
+  }
+
+  function handleCropComplete(pixelCrop: PixelCrop) {
+    setCropArea({
+      ...pixelCrop,
+      naturalWidth: cropImageSize.width,
+      naturalHeight: cropImageSize.height,
+    });
   }
 
   function saveCrop() {
     if (!croppingPhoto) return;
-    setCrops((previous) => ({ ...previous, [croppingPhoto.id]: cropArea }));
+    const nextCrop =
+      cropSelection && cropImageSize.width && cropImageSize.height
+        ? cropFromSelection(cropSelection, cropImageSize.width, cropImageSize.height)
+        : cropArea;
+    setCrops((previous) => ({ ...previous, [croppingPhoto.id]: nextCrop }));
     setPdfUrl("");
     setCroppingPhoto(null);
     setMessage(`Crop saved for ${croppingPhoto.originalName}. Prepare the PDF again.`);
   }
 
   function resetCrop() {
-    setCropPosition({ x: 0, y: 0 });
-    setCropZoom(1);
-    setCropArea(DEFAULT_CROP);
-    setCropKey((previous) => previous + 1);
-  }
-
-  function changeZoom(delta: number) {
-    setCropZoom((previous) => clamp(previous + delta, 1, 3));
+    if (!cropImageSize.width || !cropImageSize.height) return;
+    const selection = makeDefaultSelection(
+      cropAspectForSettings(draft),
+      cropImageSize.width,
+      cropImageSize.height,
+    );
+    setCropSelection(selection);
+    setCropArea(cropFromSelection(selection, cropImageSize.width, cropImageSize.height));
   }
 
   return (
@@ -909,52 +965,29 @@ export default function Dashboard({
             </div>
             <div className="crop-layout">
               <div className="crop-shell">
-                <Cropper
-                  key={`${croppingPhoto.id}-${cropKey}`}
-                  image={croppingPhoto.url || `/api/files/${croppingPhoto.fileName}`}
-                  crop={cropPosition}
-                  zoom={cropZoom}
+                <ReactCrop
+                  className="selection-crop"
+                  crop={cropSelection}
                   aspect={cropAspectForSettings(draft)}
-                  minZoom={1}
-                  maxZoom={3}
-                  zoomSpeed={0.12}
-                  zoomWithScroll
-                  showGrid
-                  restrictPosition
-                  initialCroppedAreaPixels={cropArea ?? undefined}
-                  onCropChange={setCropPosition}
-                  onZoomChange={setCropZoom}
-                  onMediaLoaded={(media) => {
-                    cropMediaSize.current = { width: media.naturalWidth, height: media.naturalHeight };
-                  }}
-                  onCropComplete={(_, pixels) => {
-                    setCropArea({
-                      ...pixels,
-                      naturalWidth: cropMediaSize.current.width,
-                      naturalHeight: cropMediaSize.current.height,
-                    });
-                  }}
-                  classes={{ containerClassName: "crop-canvas", cropAreaClassName: "crop-frame" }}
-                  style={{
-                    containerStyle: { background: "#111", borderRadius: 12 },
-                    mediaStyle: draft?.colorMode === "bw" ? { filter: "grayscale(1)" } : undefined,
-                  }}
-                  mediaProps={{ alt: "Crop preview", draggable: false }}
-                />
+                  minWidth={80}
+                  minHeight={80}
+                  ruleOfThirds
+                  onChange={(_, percentCrop) => setCropSelection(percentCrop)}
+                  onComplete={handleCropComplete}
+                >
+                  <img
+                    src={croppingPhoto.url || `/api/files/${croppingPhoto.fileName}`}
+                    alt="Crop preview"
+                    className={draft?.colorMode === "bw" ? "preview-bw" : undefined}
+                    draggable={false}
+                    onLoad={handleCropImageLoad}
+                  />
+                </ReactCrop>
               </div>
               <div className="crop-controls">
-                <span className="editor-label">Crop</span>
-                <span className="small muted">Drag the photo inside the frame. Pinch or scroll to zoom.</span>
-                <span className="tiny muted">Zoom · {Math.round(cropZoom * 100)}%</span>
-                <div className="row">
-                  <button type="button" className="btn btn-secondary btn-sm" onClick={() => changeZoom(-0.15)}>
-                    <ZoomOut size={15} /> Zoom out
-                  </button>
-                  <button type="button" className="btn btn-secondary btn-sm" onClick={() => changeZoom(0.15)}>
-                    <ZoomIn size={15} /> Zoom in
-                  </button>
-                </div>
-                <span className="hint">The crop applies to this photo only. Regenerate the PDF after changing it.</span>
+                <span className="editor-label">Selection</span>
+                <span className="small muted">Drag on the photo to draw the crop. Drag inside to move it; drag corners to resize.</span>
+                <span className="hint">The selection stays locked to A4. It applies to this photo only. Regenerate the PDF after changing it.</span>
               </div>
             </div>
             <div className="editor-footer">

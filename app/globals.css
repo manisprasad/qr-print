@@ -294,13 +294,16 @@ img { max-width: 100%; display: block; }
 .editor-footer { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 16px 20px; border-top: 1px solid var(--line); flex-wrap: wrap; }
 .editor-footer-actions { display: flex; gap: 8px; margin-left: auto; }
 .crop-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(220px, 0.8fr); gap: 18px; padding: 18px 20px; }
-.crop-shell { position: relative; height: 430px; max-height: 52vh; min-height: 320px; border: 1px solid var(--line-strong); border-radius: 12px; overflow: hidden; background: #111; }
-.crop-canvas.reactEasyCrop_Container { background: #111; cursor: grab; }
-.crop-canvas.reactEasyCrop_Container:active { cursor: grabbing; }
-.crop-shell .reactEasyCrop_Image { max-width: unset; }
-.crop-frame.reactEasyCrop_CropArea { border: 1px solid rgba(255, 255, 255, 0.9); box-shadow: 0 0 0 9999em rgba(0, 0, 0, 0.42); }
+.crop-shell { display: flex; align-items: center; justify-content: center; height: 430px; max-height: 52vh; min-height: 320px; padding: 12px; border: 1px solid var(--line-strong); border-radius: 12px; overflow: hidden; background: #111; }
+.selection-crop { display: block; max-width: 100%; max-height: 100%; }
+.selection-crop .ReactCrop__child-wrapper { display: flex; align-items: center; justify-content: center; max-height: 100%; }
+.selection-crop .ReactCrop__child-wrapper > img { width: auto; max-width: 100%; max-height: 100%; object-fit: contain; }
+.selection-crop .ReactCrop__crop-mask { fill: rgba(0, 0, 0, 0.55); }
+.selection-crop .ReactCrop__crop-selection { border: 0; outline: 1px dashed rgba(255, 255, 255, 0.95); outline-offset: -1px; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.65); }
+.selection-crop .ReactCrop__rule-of-thirds-vt::before, .selection-crop .ReactCrop__rule-of-thirds-vt::after, .selection-crop .ReactCrop__rule-of-thirds-hz::before, .selection-crop .ReactCrop__rule-of-thirds-hz::after { background-color: rgba(255, 255, 255, 0.55); }
+.selection-crop .ReactCrop__drag-handle { width: 14px; height: 14px; border: 2px solid #111; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45); }
+@media (pointer: coarse) { .selection-crop .ReactCrop__drag-handle { width: 22px; height: 22px; } }
 .crop-controls { display: grid; align-content: start; gap: 12px; }
-.crop-controls .row { gap: 8px; }
 
 .mobile-checkout { display: none; }
 .mode-toggle { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
