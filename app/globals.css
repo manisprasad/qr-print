@@ -252,6 +252,11 @@ img { max-width: 100%; display: block; }
   transition: border-color 160ms ease, background 160ms ease, transform 160ms ease;
 }
 .dropzone:hover, .dropzone.active { border-color: var(--accent); background: var(--accent-soft); transform: translateY(-2px); }
+.dropzone-title { font-size: 18px; }
+.upload-start { grid-template-columns: minmax(0, 1fr); }
+.upload-start .dropzone { min-height: min(58vh, 480px); padding: 32px; border-radius: 18px; }
+.upload-start .dropzone-title { font-size: clamp(24px, 4vw, 38px); letter-spacing: -0.03em; }
+.upload-start .dropzone .small { font-size: 14px; }
 .thumb-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 10px; }
 .thumb { position: relative; aspect-ratio: 1; border-radius: 10px; overflow: hidden; border: 1px solid var(--line); background: var(--surface-2); }
 .thumb img { width: 100%; height: 100%; object-fit: cover; transition: transform 240ms ease; }

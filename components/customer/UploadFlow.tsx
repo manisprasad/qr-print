@@ -217,18 +217,30 @@ export default function UploadFlow() {
     );
   }
 
+  const isEmpty = files.length === 0;
+
   return (
     <main className="shell upload-shell">
       <div className="page-head compact">
         <h1 className="h1">Upload photo</h1>
       </div>
 
-      <div className="grid grid-2">
+      <div className={isEmpty ? "grid grid-2 upload-start" : "grid grid-2"}>
         <div className="stack">
           <section className="card upload-card">
             <div className="card-pad stack">
               <div
-                className={`dropzone${dragActive ? " active" : ""}`}
+                className={`dropzone${isEmpty ? " dropzone-empty" : ""}${dragActive ? " active" : ""}`}
+                role="button"
+                tabIndex={0}
+                aria-label={isEmpty ? "Upload your photo here" : "Add more photos"}
+                onClick={() => fileInput.current?.click()}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" || event.key === " ") {
+                    event.preventDefault();
+                    fileInput.current?.click();
+                  }
+                }}
                 onDragOver={(event) => {
                   event.preventDefault();
                   setDragActive(true);
@@ -241,24 +253,23 @@ export default function UploadFlow() {
                 }}
               >
                 <div className="stack" style={{ justifyItems: "center", gap: 8 }}>
-                  <ImagePlus size={32} color="var(--accent)" />
+                  <ImagePlus size={isEmpty ? 48 : 32} color="var(--accent)" />
                   <div>
-                    <strong>Drop your photos here</strong>
-                    <div className="small muted">or choose them from your device</div>
+                    <strong className="dropzone-title">{isEmpty ? "Upload your photo here" : "Add more photos"}</strong>
+                    <div className="small muted">
+                      {isEmpty ? "Drag and drop photos here, or click to browse" : "or choose more from your device"}
+                    </div>
                   </div>
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    onClick={() => fileInput.current?.click()}
-                  >
-                    Choose photos
-                  </button>
+                  <span className="btn btn-secondary btn-sm" aria-hidden="true">
+                    {isEmpty ? "Choose photos" : "Add photos"}
+                  </span>
                   <input
                     ref={fileInput}
                     type="file"
                     accept="image/jpeg,image/png,image/webp,image/gif"
                     multiple
                     hidden
+                    onClick={(event) => event.stopPropagation()}
                     onChange={(event) => {
                       if (event.target.files) addFiles(event.target.files);
                       event.target.value = "";
@@ -291,13 +302,12 @@ export default function UploadFlow() {
                     </div>
                   ))}
                 </div>
-              ) : (
-                <div className="empty">No photos yet. Add at least one to continue.</div>
-              )}
+              ) : null}
               {error ? <div className="notice notice-error">{error}</div> : null}
             </div>
           </section>
 
+          {isEmpty ? null : (
           <section className="card">
             <div className="card-pad stack">
               <details className="more-settings">
@@ -422,8 +432,10 @@ export default function UploadFlow() {
               </details>
             </div>
           </section>
+          )}
         </div>
 
+        {isEmpty ? null : (
         <aside className="card card-pad stack desktop-summary" style={{ alignSelf: "start", position: "sticky", top: 88 }}>
           <div>
             <h2 className="card-title">Order summary</h2>
@@ -449,8 +461,10 @@ export default function UploadFlow() {
             You will get an order code to show at the counter. Payment happens there.
           </p>
         </aside>
+        )}
       </div>
 
+      {isEmpty ? null : (
       <div className="mobile-checkout">
         <div className="mobile-checkout-inner">
           <details className="mobile-summary">
@@ -480,6 +494,7 @@ export default function UploadFlow() {
           </button>
         </div>
       </div>
+      )}
 
       {editing ? (
         <ImageEditorModal file={editing.file} onCancel={() => setEditing(null)} onApply={applyEdit} />
