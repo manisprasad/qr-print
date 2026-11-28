@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Cropper, { type Area } from "react-easy-crop";
+import "react-easy-crop/react-easy-crop.css";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -42,13 +44,9 @@ import {
 } from "@/lib/types";
 
 type Tab = "queue" | "rates" | "qr" | "activity";
-type Crop = { zoom: number; x: number; y: number };
-type CropGesture =
-  | { mode: "drag"; startX: number; startY: number; crop: Crop }
-  | { mode: "pinch"; distance: number; zoom: number }
-  | null;
+type Crop = (Area & { naturalWidth: number; naturalHeight: number }) | null;
 
-const DEFAULT_CROP: Crop = { zoom: 1, x: 0.5, y: 0.5 };
+const DEFAULT_CROP: Crop = null;
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
@@ -131,16 +129,30 @@ function drawCrop(
   width: number,
   height: number,
 ) {
+  if (crop && crop.width > 0 && crop.height > 0) {
+    const sourceX = Math.max(0, Math.min(crop.x, image.naturalWidth - crop.width));
+    const sourceY = Math.max(0, Math.min(crop.y, image.naturalHeight - crop.height));
+    context.drawImage(image, sourceX, sourceY, crop.width, crop.height, 0, 0, width, height);
+    return;
+  }
   const ratio = width / height;
-  let cropWidth = image.naturalWidth / crop.zoom;
+  let cropWidth = image.naturalWidth;
   let cropHeight = cropWidth / ratio;
-  if (cropHeight > image.naturalHeight / crop.zoom) {
-    cropHeight = image.naturalHeight / crop.zoom;
+  if (cropHeight > image.naturalHeight) {
+    cropHeight = image.naturalHeight;
     cropWidth = cropHeight * ratio;
   }
-  const sourceX = (image.naturalWidth - cropWidth) * crop.x;
-  const sourceY = (image.naturalHeight - cropHeight) * crop.y;
-  context.drawImage(image, sourceX, sourceY, cropWidth, cropHeight, 0, 0, width, height);
+  context.drawImage(
+    image,
+    (image.naturalWidth - cropWidth) / 2,
+    (image.naturalHeight - cropHeight) / 2,
+    cropWidth,
+    cropHeight,
+    0,
+    0,
+    width,
+    height,
+  );
 }
 
 async function photoDataUrl(
@@ -249,14 +261,13 @@ export default function Dashboard({
   const [customerUrl, setCustomerUrl] = useState("");
   const [crops, setCrops] = useState<Record<number, Crop>>({});
   const [croppingPhoto, setCroppingPhoto] = useState<Photo | null>(null);
-  const [cropDraft, setCropDraft] = useState<Crop>(DEFAULT_CROP);
-  const [cropImageSize, setCropImageSize] = useState({ width: 0, height: 0 });
-  const [cropBoxSize, setCropBoxSize] = useState({ width: 0, height: 0 });
+  const [cropPosition, setCropPosition] = useState({ x: 0, y: 0 });
+  const [cropZoom, setCropZoom] = useState(1);
+  const [cropArea, setCropArea] = useState<Crop>(DEFAULT_CROP);
+  const [cropKey, setCropKey] = useState(0);
   const [pdfUrl, setPdfUrl] = useState("");
   const printFrame = useRef<HTMLIFrameElement>(null);
-  const cropArea = useRef<HTMLDivElement>(null);
-  const cropPointers = useRef(new Map<number, { x: number; y: number }>());
-  const cropGesture = useRef<CropGesture>(null);
+  const cropMediaSize = useRef({ width: 0, height: 0 });
 
   const selected = useMemo(
     () => orders.find((order) => order.code === selectedCode) ?? null,
@@ -305,30 +316,6 @@ export default function Dashboard({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [croppingPhoto]);
-
-  useEffect(() => {
-    if (!croppingPhoto) {
-      cropPointers.current.clear();
-      cropGesture.current = null;
-      return;
-    }
-    const image = new window.Image();
-    image.onload = () => setCropImageSize({ width: image.naturalWidth, height: image.naturalHeight });
-    image.src = croppingPhoto.url || `/api/files/${croppingPhoto.fileName}`;
-    return () => {
-      image.onload = null;
-    };
-  }, [croppingPhoto]);
-
-  useEffect(() => {
-    if (!croppingPhoto || !cropArea.current) return;
-    const node = cropArea.current;
-    const measure = () => setCropBoxSize({ width: node.clientWidth, height: node.clientHeight });
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(node);
-    return () => observer.disconnect();
   }, [croppingPhoto]);
 
   useEffect(() => {
@@ -504,113 +491,37 @@ export default function Dashboard({
     applyRateInputs({ ...rateInputs, [path]: { ...rateInputs[path], [key]: value } });
   }
 
+  function cropAspectForSettings(settings: PrintSettings | null): number {
+    const margin = settings?.border ? 8 : 0;
+    return (210 - margin * 2) / (297 - margin * 2);
+  }
+
   function openCrop(photo: Photo) {
-    setCropDraft(crops[photo.id] ?? DEFAULT_CROP);
-    setCropImageSize({ width: 0, height: 0 });
+    cropMediaSize.current = { width: 0, height: 0 };
+    setCropPosition({ x: 0, y: 0 });
+    setCropZoom(1);
+    setCropArea(crops[photo.id] ?? DEFAULT_CROP);
+    setCropKey((previous) => previous + 1);
     setCroppingPhoto(photo);
   }
 
   function saveCrop() {
     if (!croppingPhoto) return;
-    setCrops((previous) => ({ ...previous, [croppingPhoto.id]: cropDraft }));
+    setCrops((previous) => ({ ...previous, [croppingPhoto.id]: cropArea }));
     setPdfUrl("");
     setCroppingPhoto(null);
     setMessage(`Crop saved for ${croppingPhoto.originalName}. Prepare the PDF again.`);
   }
 
-  function getCropMetrics() {
-    if (!cropImageSize.width || !cropImageSize.height || !cropBoxSize.width || !cropBoxSize.height) return null;
-    const sourceAspect = cropImageSize.width / cropImageSize.height;
-    const boxAspect = cropBoxSize.width / cropBoxSize.height;
-    const baseWidth = sourceAspect > boxAspect ? cropBoxSize.height * sourceAspect : cropBoxSize.width;
-    const baseHeight = sourceAspect > boxAspect ? cropBoxSize.height : cropBoxSize.width / sourceAspect;
-    const displayWidth = baseWidth * cropDraft.zoom;
-    const displayHeight = baseHeight * cropDraft.zoom;
-    return {
-      displayWidth,
-      displayHeight,
-      maxX: Math.max(0, displayWidth - cropBoxSize.width),
-      maxY: Math.max(0, displayHeight - cropBoxSize.height),
-    };
+  function resetCrop() {
+    setCropPosition({ x: 0, y: 0 });
+    setCropZoom(1);
+    setCropArea(DEFAULT_CROP);
+    setCropKey((previous) => previous + 1);
   }
 
   function changeZoom(delta: number) {
-    setCropDraft((previous) => ({ ...previous, zoom: clamp(previous.zoom + delta, 1, 2.5) }));
-  }
-
-  function handleCropPointerDown(event: React.PointerEvent<HTMLDivElement>) {
-    event.preventDefault();
-    event.currentTarget.setPointerCapture(event.pointerId);
-    cropPointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
-    if (cropPointers.current.size === 1) {
-      cropGesture.current = {
-        mode: "drag",
-        startX: event.clientX,
-        startY: event.clientY,
-        crop: { ...cropDraft },
-      };
-    } else if (cropPointers.current.size === 2) {
-      const [first, second] = Array.from(cropPointers.current.values());
-      cropGesture.current = {
-        mode: "pinch",
-        distance: Math.hypot(first.x - second.x, first.y - second.y),
-        zoom: cropDraft.zoom,
-      };
-    }
-  }
-
-  function handleCropPointerMove(event: React.PointerEvent<HTMLDivElement>) {
-    if (!cropPointers.current.has(event.pointerId)) return;
-    event.preventDefault();
-    cropPointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
-    const metrics = getCropMetrics();
-    if (!metrics) return;
-
-    if (cropPointers.current.size >= 2 && cropGesture.current?.mode === "pinch") {
-      const startZoom = cropGesture.current.zoom;
-      const startDistance = Math.max(1, cropGesture.current.distance);
-      const [first, second] = Array.from(cropPointers.current.values());
-      const distance = Math.max(1, Math.hypot(first.x - second.x, first.y - second.y));
-      setCropDraft((previous) => ({
-        ...previous,
-        zoom: clamp(startZoom * (distance / startDistance), 1, 2.5),
-      }));
-      return;
-    }
-
-    if (cropGesture.current?.mode === "drag") {
-      const startCrop = cropGesture.current.crop;
-      const dx = event.clientX - cropGesture.current.startX;
-      const dy = event.clientY - cropGesture.current.startY;
-      setCropDraft((previous) => ({
-        ...previous,
-        x: clamp(startCrop.x - dx / Math.max(1, metrics.maxX), 0, 1),
-        y: clamp(startCrop.y - dy / Math.max(1, metrics.maxY), 0, 1),
-      }));
-    }
-  }
-
-  function handleCropPointerUp(event: React.PointerEvent<HTMLDivElement>) {
-    cropPointers.current.delete(event.pointerId);
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-      event.currentTarget.releasePointerCapture(event.pointerId);
-    }
-    if (cropPointers.current.size === 1) {
-      const remaining = Array.from(cropPointers.current.values())[0];
-      cropGesture.current = {
-        mode: "drag",
-        startX: remaining.x,
-        startY: remaining.y,
-        crop: { ...cropDraft },
-      };
-    } else if (cropPointers.current.size === 0) {
-      cropGesture.current = null;
-    }
-  }
-
-  function handleCropWheel(event: React.WheelEvent<HTMLDivElement>) {
-    event.preventDefault();
-    changeZoom(event.deltaY < 0 ? 0.08 : -0.08);
+    setCropZoom((previous) => clamp(previous + delta, 1, 3));
   }
 
   return (
@@ -715,11 +626,17 @@ export default function Dashboard({
                                   </div>
                                 </object>
                               ) : (
-                                <img
-                                  src={src}
-                                  alt={photo.originalName}
-                                  style={{ objectPosition: `${crop.x * 100}% ${crop.y * 100}%` }}
-                                />
+                                  <img
+                                    src={src}
+                                    alt={photo.originalName}
+                                    style={
+                                      crop && crop.naturalWidth > 0 && crop.naturalHeight > 0
+                                        ? {
+                                            objectPosition: `${((crop.x + crop.width / 2) / crop.naturalWidth) * 100}% ${((crop.y + crop.height / 2) / crop.naturalHeight) * 100}%`,
+                                          }
+                                        : undefined
+                                    }
+                                  />
                               )}
                             </div>
                             <div className="admin-photo-actions">
@@ -990,58 +907,58 @@ export default function Dashboard({
                 <X size={18} />
               </button>
             </div>
-            {(() => {
-              const metrics = getCropMetrics();
-              return (
-                <div className="crop-layout">
-                  <div
-                    ref={cropArea}
-                    className="crop-stage"
-                    role="application"
-                    aria-label="Drag photo to crop"
-                    onPointerDown={handleCropPointerDown}
-                    onPointerMove={handleCropPointerMove}
-                    onPointerUp={handleCropPointerUp}
-                    onPointerCancel={handleCropPointerUp}
-                    onWheel={handleCropWheel}
-                  >
-                    {metrics ? (
-                      <img
-                        src={croppingPhoto.url || `/api/files/${croppingPhoto.fileName}`}
-                        alt="Crop preview"
-                        className="crop-image"
-                        draggable={false}
-                        style={{
-                          width: metrics.displayWidth,
-                          height: metrics.displayHeight,
-                          transform: `translate(${-metrics.maxX * cropDraft.x}px, ${-metrics.maxY * cropDraft.y}px)`,
-                          filter: draft?.colorMode === "bw" ? "grayscale(1)" : undefined,
-                        }}
-                      />
-                    ) : (
-                      <div className="crop-loading">Loading photo…</div>
-                    )}
-                    <div className="crop-grid" aria-hidden="true" />
-                  </div>
-                  <div className="crop-controls">
-                    <span className="editor-label">Crop</span>
-                    <span className="small muted">Drag the photo to reposition it. Pinch or scroll to zoom.</span>
-                    <span className="tiny muted">Zoom · {Math.round(cropDraft.zoom * 100)}%</span>
-                    <div className="row">
-                      <button type="button" className="btn btn-secondary btn-sm" onClick={() => changeZoom(-0.12)}>
-                        <ZoomOut size={15} /> Zoom out
-                      </button>
-                      <button type="button" className="btn btn-secondary btn-sm" onClick={() => changeZoom(0.12)}>
-                        <ZoomIn size={15} /> Zoom in
-                      </button>
-                    </div>
-                    <span className="hint">The crop applies to this photo only. Regenerate the PDF after changing it.</span>
-                  </div>
+            <div className="crop-layout">
+              <div className="crop-shell">
+                <Cropper
+                  key={`${croppingPhoto.id}-${cropKey}`}
+                  image={croppingPhoto.url || `/api/files/${croppingPhoto.fileName}`}
+                  crop={cropPosition}
+                  zoom={cropZoom}
+                  aspect={cropAspectForSettings(draft)}
+                  minZoom={1}
+                  maxZoom={3}
+                  zoomSpeed={0.12}
+                  zoomWithScroll
+                  showGrid
+                  restrictPosition
+                  initialCroppedAreaPixels={cropArea ?? undefined}
+                  onCropChange={setCropPosition}
+                  onZoomChange={setCropZoom}
+                  onMediaLoaded={(media) => {
+                    cropMediaSize.current = { width: media.naturalWidth, height: media.naturalHeight };
+                  }}
+                  onCropComplete={(_, pixels) => {
+                    setCropArea({
+                      ...pixels,
+                      naturalWidth: cropMediaSize.current.width,
+                      naturalHeight: cropMediaSize.current.height,
+                    });
+                  }}
+                  classes={{ containerClassName: "crop-canvas", cropAreaClassName: "crop-frame" }}
+                  style={{
+                    containerStyle: { background: "#111", borderRadius: 12 },
+                    mediaStyle: draft?.colorMode === "bw" ? { filter: "grayscale(1)" } : undefined,
+                  }}
+                  mediaProps={{ alt: "Crop preview", draggable: false }}
+                />
+              </div>
+              <div className="crop-controls">
+                <span className="editor-label">Crop</span>
+                <span className="small muted">Drag the photo inside the frame. Pinch or scroll to zoom.</span>
+                <span className="tiny muted">Zoom · {Math.round(cropZoom * 100)}%</span>
+                <div className="row">
+                  <button type="button" className="btn btn-secondary btn-sm" onClick={() => changeZoom(-0.15)}>
+                    <ZoomOut size={15} /> Zoom out
+                  </button>
+                  <button type="button" className="btn btn-secondary btn-sm" onClick={() => changeZoom(0.15)}>
+                    <ZoomIn size={15} /> Zoom in
+                  </button>
                 </div>
-              );
-            })()}
+                <span className="hint">The crop applies to this photo only. Regenerate the PDF after changing it.</span>
+              </div>
+            </div>
             <div className="editor-footer">
-              <button type="button" className="btn btn-ghost" onClick={() => setCropDraft(DEFAULT_CROP)}>
+              <button type="button" className="btn btn-ghost" onClick={resetCrop}>
                 Reset
               </button>
               <div className="editor-footer-actions">
