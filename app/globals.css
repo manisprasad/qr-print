@@ -266,8 +266,10 @@ img { max-width: 100%; display: block; }
 .upload-preview { position: relative; aspect-ratio: 4 / 3; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface-2); overflow: hidden; }
 .upload-preview img { width: 100%; height: 100%; object-fit: contain; }
 .preview-bw { filter: grayscale(1); transition: filter 160ms ease; }
+.pdf-preview { width: 100%; height: 100%; display: grid; place-content: center; justify-items: center; gap: 6px; padding: 18px; text-align: center; color: var(--ink-2); }
+.pdf-preview .tiny { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .upload-preview-actions { position: absolute; right: 10px; bottom: 10px; display: flex; gap: 8px; }
-.photo-edit, .photo-remove { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 40px; border-radius: 8px; font-size: 13px; font-weight: 700; }
+.photo-edit, .photo-remove { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 40px; border-radius: 8px; font-size: 13px; font-weight: 700; text-decoration: none; }
 .photo-edit { padding: 0 14px; border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink); }
 .photo-edit:hover { border-color: var(--ink); }
 .photo-remove { width: 40px; padding: 0; border: 1px solid var(--ink); background: var(--ink); color: var(--surface); }
@@ -330,6 +332,8 @@ img { max-width: 100%; display: block; }
 .detail { padding: 24px; display: grid; gap: 20px; }
 .photo-strip { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; }
 .photo-strip img { width: 96px; height: 96px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); }
+.pdf-card { flex: none; width: 96px; height: 96px; display: grid; place-content: center; justify-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2); color: var(--ink-2); text-decoration: none; }
+.pdf-card:hover { border-color: var(--accent); color: var(--ink); }
 .actions { display: flex; gap: 10px; flex-wrap: wrap; }
 
 .qr-card { padding: 24px; display: grid; gap: 16px; justify-items: center; text-align: center; }
@@ -402,6 +406,8 @@ img { max-width: 100%; display: block; }
 .print-grid[data-layout="contact"] { grid-template-columns: repeat(2, 1fr); grid-template-rows: repeat(2, 1fr); }
 .print-photo { width: 100%; height: 100%; overflow: hidden; background: #fff; }
 .print-photo img { width: 100%; height: 100%; object-fit: var(--fit, cover); filter: grayscale(var(--gray, 0)) brightness(var(--brightness, 1)) contrast(var(--contrast, 1)); }
+.pdf-print-note { width: 100%; height: 100%; display: grid; place-content: center; justify-items: center; gap: 8px; padding: 18px; text-align: center; background: #fff; color: #111; border: 1px dashed #bbb; }
+.pdf-print-note .tiny { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 @media (max-width: 1000px) {
   .grid-2, .landing, .queue-layout { grid-template-columns: 1fr; }
@@ -435,6 +441,7 @@ img { max-width: 100%; display: block; }
   .ticket { padding: 28px 18px; }
   .ticket-code { font-size: 32px; }
   .photo-strip img { width: 80px; height: 80px; }
+  .pdf-card { width: 80px; height: 80px; }
   .actions .btn { flex: 1 1 140px; }
   .landing { padding: 44px 0 24px; }
   .footer-inner { flex-direction: column; gap: 6px; }

@@ -48,6 +48,14 @@ export interface Photo {
   position: number;
 }
 
+export function isPdfPhoto(photo: Pick<Photo, "fileName" | "url" | "originalName">): boolean {
+  return (
+    photo.fileName.toLowerCase().endsWith(".pdf") ||
+    photo.originalName.toLowerCase().endsWith(".pdf") ||
+    photo.url.toLowerCase().includes(".pdf")
+  );
+}
+
 export interface Order {
   id: number;
   code: string;

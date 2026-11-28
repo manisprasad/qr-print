@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Contrast, ImagePlus, Loader2, Palette, Pencil, Printer, RotateCcw, X } from "lucide-react";
+import { Contrast, FileText, ImagePlus, Loader2, Palette, Pencil, Printer, RotateCcw, X } from "lucide-react";
 
 import ImageEditorModal from "@/components/customer/ImageEditorModal";
 import {
@@ -14,7 +14,7 @@ import {
   type Quote,
 } from "@/lib/types";
 
-const ALLOWED_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"];
+const ALLOWED_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif", "application/pdf"];
 const MAX_FILES = 20;
 const MAX_SIZE = 20 * 1024 * 1024;
 
@@ -116,12 +116,12 @@ export default function UploadFlow() {
     const list = Array.from(incoming);
     const valid = list.filter((file) => ALLOWED_TYPES.includes(file.type) && file.size <= MAX_SIZE);
     if (valid.length !== list.length) {
-      setError("Some files were skipped. Use JPG, PNG, WebP or GIF under 20 MB.");
+      setError("Some files were skipped. Use JPG, PNG, WebP, GIF or PDF under 20 MB.");
     }
     setFiles((previous) => {
       const combined = [...previous, ...valid];
       if (combined.length > MAX_FILES) {
-        setError(`You can add up to ${MAX_FILES} photos in one order.`);
+        setError(`You can add up to ${MAX_FILES} files in one order.`);
         return combined.slice(0, MAX_FILES);
       }
       return combined;
@@ -149,13 +149,28 @@ export default function UploadFlow() {
       form.set("phone", phone);
       form.set("settings", JSON.stringify(settings));
       files.forEach((file) => form.append("photos", file));
-      const response = await fetch("/api/orders", { method: "POST", body: form });
-      const data = (await response.json()) as Ticket & { error?: string };
+      const response = await fetch("/api/orders", {
+        method: "POST",
+        body: form,
+        signal: AbortSignal.timeout(60000),
+      });
+      const text = await response.text();
+      let data: Ticket & { error?: string } | null = null;
+      try {
+        data = JSON.parse(text) as Ticket & { error?: string };
+      } catch {
+        throw new Error("Unexpected response from the server. Please try again.");
+      }
       if (!response.ok) throw new Error(data.error ?? "Could not place the order.");
+      if (!data || !data.code) throw new Error("Could not place the order.");
       setTicket({ code: data.code, total: data.total, status: data.status });
       window.scrollTo({ top: 0, behavior: "smooth" });
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Could not place the order.");
+      if (caught instanceof DOMException && caught.name === "TimeoutError") {
+        setError("Order took too long. Please try again.");
+      } else {
+        setError(caught instanceof Error ? caught.message : "Could not place the order.");
+      }
     } finally {
       setSubmitting(false);
     }
@@ -257,7 +272,9 @@ export default function UploadFlow() {
                   <div>
                     <strong className="dropzone-title">{isEmpty ? "Upload your photo here" : "Add more photos"}</strong>
                     <div className="small muted">
-                      {isEmpty ? "Drag and drop photos here, or click to browse" : "or choose more from your device"}
+                      {isEmpty
+                        ? "Drag and drop photos or a PDF here, or click to browse"
+                        : "or choose more from your device"}
                     </div>
                   </div>
                   <span className="btn btn-secondary btn-sm" aria-hidden="true">
@@ -266,7 +283,7 @@ export default function UploadFlow() {
                   <input
                     ref={fileInput}
                     type="file"
-                    accept="image/jpeg,image/png,image/webp,image/gif"
+                    accept="image/jpeg,image/png,image/webp,image/gif,application/pdf"
                     multiple
                     hidden
                     onClick={(event) => event.stopPropagation()}
@@ -279,32 +296,50 @@ export default function UploadFlow() {
               </div>
               {previews.length > 0 ? (
                 <div className="upload-preview-grid">
-                  {previews.map((preview, index) => (
-                    <div className="upload-preview" key={`${preview.file.name}-${index}`}>
-                      <img
-                        src={preview.url}
-                        alt={preview.file.name}
-                        className={settings.colorMode === "bw" ? "preview-bw" : undefined}
-                      />
-                      <div className="upload-preview-actions">
-                        <button
-                          type="button"
-                          className="photo-edit"
-                          onClick={() => setEditing({ index, file: preview.file })}
-                        >
-                          <Pencil size={15} /> Edit
-                        </button>
-                        <button
-                          type="button"
-                          className="photo-remove"
-                          aria-label={`Remove ${preview.file.name}`}
-                          onClick={() => removeFile(index)}
-                        >
-                          <X size={15} />
-                        </button>
+                  {previews.map((preview, index) => {
+                    const isPdf =
+                      preview.file.type === "application/pdf" || preview.file.name.toLowerCase().endsWith(".pdf");
+                    return (
+                      <div className="upload-preview" key={`${preview.file.name}-${index}`}>
+                        {isPdf ? (
+                          <div className="pdf-preview">
+                            <FileText size={34} />
+                            <strong>PDF document</strong>
+                            <span className="tiny muted">{preview.file.name}</span>
+                          </div>
+                        ) : (
+                          <img
+                            src={preview.url}
+                            alt={preview.file.name}
+                            className={settings.colorMode === "bw" ? "preview-bw" : undefined}
+                          />
+                        )}
+                        <div className="upload-preview-actions">
+                          {isPdf ? (
+                            <a className="photo-edit" href={preview.url} target="_blank" rel="noreferrer">
+                              <FileText size={15} /> View
+                            </a>
+                          ) : (
+                            <button
+                              type="button"
+                              className="photo-edit"
+                              onClick={() => setEditing({ index, file: preview.file })}
+                            >
+                              <Pencil size={15} /> Edit
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            className="photo-remove"
+                            aria-label={`Remove ${preview.file.name}`}
+                            onClick={() => removeFile(index)}
+                          >
+                            <X size={15} />
+                          </button>
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               ) : null}
               {error ? <div className="notice notice-error">{error}</div> : null}

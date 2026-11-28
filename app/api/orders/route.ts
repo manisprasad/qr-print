@@ -10,6 +10,7 @@ const MIME_EXTENSIONS: Record<string, string> = {
   "image/png": "png",
   "image/webp": "webp",
   "image/gif": "gif",
+  "application/pdf": "pdf",
 };
 const MAX_FILE_SIZE = 20 * 1024 * 1024;
 
@@ -42,12 +43,12 @@ export async function POST(request: Request) {
       const extension = MIME_EXTENSIONS[file.type];
       if (!extension) {
         return NextResponse.json(
-          { error: "Only JPG, PNG, WebP and GIF photos are supported." },
+          { error: "Only JPG, PNG, WebP, GIF and PDF files are supported." },
           { status: 400 },
         );
       }
       if (file.size > MAX_FILE_SIZE) {
-        return NextResponse.json({ error: "Each photo must be under 20 MB." }, { status: 400 });
+        return NextResponse.json({ error: "Each file must be under 20 MB." }, { status: 400 });
       }
       validatedFiles.push({ file, extension });
     }

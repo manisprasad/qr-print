@@ -2,13 +2,14 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, Check, Loader2, Pause, Printer, X } from "lucide-react";
+import { ArrowLeft, Check, FileText, Loader2, Pause, Printer, X } from "lucide-react";
 
 import {
   COLOR_LABELS,
   PAPER_LABELS,
   PRINT_SIZES,
   formatMoney,
+  isPdfPhoto,
   type Order,
   type Photo,
   type PrintSettings,
@@ -42,6 +43,7 @@ export default function PrintWorkspace({ order, autoPrint }: { order: Order; aut
 
   useEffect(() => {
     current.photos.forEach((photo) => {
+      if (isPdfPhoto(photo)) return;
       const image = new window.Image();
       image.onload = () => {
         const orientation = image.naturalWidth > image.naturalHeight ? "landscape" : "portrait";
@@ -159,7 +161,15 @@ export default function PrintWorkspace({ order, autoPrint }: { order: Order; aut
             <div className="print-grid" data-layout={settings.layout}>
               {page.photos.map((photo) => (
                 <div className="print-photo" key={photo.id}>
-                  <img src={photo.url || `/api/files/${photo.fileName}`} alt={photo.originalName} />
+                  {isPdfPhoto(photo) ? (
+                    <div className="pdf-print-note">
+                      <FileText size={34} />
+                      <strong>PDF document</strong>
+                      <span className="tiny">{photo.originalName}</span>
+                    </div>
+                  ) : (
+                    <img src={photo.url || `/api/files/${photo.fileName}`} alt={photo.originalName} />
+                  )}
                 </div>
               ))}
             </div>

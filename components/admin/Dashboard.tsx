@@ -8,6 +8,7 @@ import {
   Clipboard,
   Download,
   ExternalLink,
+  FileText,
   Loader2,
   LogOut,
   Pause,
@@ -24,6 +25,7 @@ import {
   PAPER_LABELS,
   PRINT_SIZES,
   formatMoney,
+  isPdfPhoto,
   type Order,
   type OrderStatus,
   type PaperId,
@@ -388,14 +390,29 @@ export default function Dashboard({
                     </div>
 
                     <div className="photo-strip">
-                      {selected.photos.map((photo) => (
-                        <img
-                          key={photo.id}
-                          src={photo.url || `/api/files/${photo.fileName}`}
-                          alt={photo.originalName}
-                          title={photo.originalName}
-                        />
-                      ))}
+                      {selected.photos.map((photo) => {
+                        const src = photo.url || `/api/files/${photo.fileName}`;
+                        return isPdfPhoto(photo) ? (
+                          <a
+                            className="pdf-card"
+                            key={photo.id}
+                            href={src}
+                            target="_blank"
+                            rel="noreferrer"
+                            title={photo.originalName}
+                          >
+                            <FileText size={24} />
+                            <span className="tiny">PDF</span>
+                          </a>
+                        ) : (
+                          <img
+                            key={photo.id}
+                            src={src}
+                            alt={photo.originalName}
+                            title={photo.originalName}
+                          />
+                        );
+                      })}
                     </div>
 
                     {draft ? (

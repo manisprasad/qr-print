@@ -151,7 +151,7 @@ export async function setAdminPassword(password: string): Promise<void> {
 
 export async function getShopSettings(): Promise<ShopSettings> {
   const [shopName, tagline, rates] = await Promise.all([
-    getSetting<string>("shopName", "Print Counter"),
+    getSetting<string>("shopName", "Kundan Digital world"),
     getSetting<string>("tagline", "Photos printed while you wait."),
     getSetting("rates", DEFAULT_RATES),
   ]);
