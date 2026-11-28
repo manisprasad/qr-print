@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ImagePlus, Loader2, Printer, RotateCcw, X } from "lucide-react";
+import { Check, Contrast, ImagePlus, Loader2, Palette, Printer, RotateCcw, X } from "lucide-react";
 
 import {
   COLOR_LABELS,
@@ -260,143 +260,167 @@ export default function UploadFlow({ shop }: { shop: ShopSettings }) {
           <section className="card">
             <div className="card-head">
               <div>
-                <h2 className="card-title">2. Print settings</h2>
-                <p className="card-sub">The counter can adjust these before printing.</p>
+                <h2 className="card-title">2. Print type</h2>
+                <p className="card-sub">Pick one. Everything else is optional.</p>
               </div>
             </div>
             <div className="card-pad stack">
-              <div className="field-grid">
-                <div className="field">
-                  <label htmlFor="size">Photo size</label>
-                  <select
-                    id="size"
-                    className="select"
-                    value={settings.size}
-                    onChange={(event) => setSettings(updateSettings("size", event.target.value as PrintSettings["size"]))}
-                  >
-                    {PRINT_SIZES.map((size) => (
-                      <option key={size.id} value={size.id}>{size.label}</option>
-                    ))}
-                  </select>
-                </div>
-                <div className="field">
-                  <label htmlFor="copies">Copies of each photo</label>
-                  <select
-                    id="copies"
-                    className="select"
-                    value={settings.copies}
-                    onChange={(event) => setSettings(updateSettings("copies", Number(event.target.value)))}
-                  >
-                    {Array.from({ length: 10 }, (_, index) => index + 1).map((count) => (
-                      <option key={count} value={count}>{count} {count === 1 ? "copy" : "copies"}</option>
-                    ))}
-                  </select>
-                </div>
-                <div className="field">
-                  <label htmlFor="colorMode">Print mode</label>
-                  <select
-                    id="colorMode"
-                    className="select"
-                    value={settings.colorMode}
-                    onChange={(event) => setSettings(updateSettings("colorMode", event.target.value as PrintSettings["colorMode"]))}
-                  >
-                    <option value="color">{COLOR_LABELS.color}</option>
-                    <option value="bw">{COLOR_LABELS.bw}</option>
-                  </select>
-                </div>
-                <div className="field">
-                  <label htmlFor="paper">Paper</label>
-                  <select
-                    id="paper"
-                    className="select"
-                    value={settings.paper}
-                    onChange={(event) => setSettings(updateSettings("paper", event.target.value as PrintSettings["paper"]))}
-                  >
-                    {(Object.keys(PAPER_LABELS) as (keyof typeof PAPER_LABELS)[]).map((paper) => (
-                      <option key={paper} value={paper}>{PAPER_LABELS[paper]}</option>
-                    ))}
-                  </select>
-                </div>
+              <div className="mode-picker" role="group" aria-label="Print type">
+                {(["color", "bw"] as const).map((mode) => {
+                  const active = settings.colorMode === mode;
+                  return (
+                    <button
+                      type="button"
+                      key={mode}
+                      className="mode-button"
+                      aria-pressed={active}
+                      onClick={() => setSettings(updateSettings("colorMode", mode))}
+                    >
+                      <span className="mode-icon" aria-hidden="true">
+                        {mode === "color" ? <Palette size={24} /> : <Contrast size={24} />}
+                      </span>
+                      <span className="mode-copy">
+                        <strong>{COLOR_LABELS[mode]}</strong>
+                        <span>{mode === "color" ? "Full colour print" : "Classic monochrome"}</span>
+                      </span>
+                      {active ? <Check size={18} className="mode-check" aria-hidden="true" /> : null}
+                    </button>
+                  );
+                })}
               </div>
 
-              <details>
-                <summary className="small strong" style={{ cursor: "pointer", color: "var(--ink-2)" }}>
-                  More print options
-                </summary>
-                <div className="field-grid" style={{ marginTop: 16 }}>
-                  <div className="field">
-                    <label htmlFor="fit">Image fit</label>
-                    <select
-                      id="fit"
-                      className="select"
-                      value={settings.fit}
-                      onChange={(event) => setSettings(updateSettings("fit", event.target.value as PrintSettings["fit"]))}
-                    >
-                      <option value="cover">Fill the page (crop edges)</option>
-                      <option value="contain">Fit whole photo</option>
-                    </select>
+              <details className="more-settings">
+                <summary>More settings</summary>
+                <div className="more-settings-body">
+                  <div className="field-grid">
+                    <div className="field">
+                      <label htmlFor="size">Photo size</label>
+                      <select
+                        id="size"
+                        className="select"
+                        value={settings.size}
+                        onChange={(event) => setSettings(updateSettings("size", event.target.value as PrintSettings["size"]))}
+                      >
+                        {PRINT_SIZES.map((size) => (
+                          <option key={size.id} value={size.id}>{size.label}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="field">
+                      <label htmlFor="copies">Copies of each photo</label>
+                      <select
+                        id="copies"
+                        className="select"
+                        value={settings.copies}
+                        onChange={(event) => setSettings(updateSettings("copies", Number(event.target.value)))}
+                      >
+                        {Array.from({ length: 10 }, (_, index) => index + 1).map((count) => (
+                          <option key={count} value={count}>{count} {count === 1 ? "copy" : "copies"}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="field">
+                      <label htmlFor="paper">Paper</label>
+                      <select
+                        id="paper"
+                        className="select"
+                        value={settings.paper}
+                        onChange={(event) => setSettings(updateSettings("paper", event.target.value as PrintSettings["paper"]))}
+                      >
+                        {(Object.keys(PAPER_LABELS) as (keyof typeof PAPER_LABELS)[]).map((paper) => (
+                          <option key={paper} value={paper}>{PAPER_LABELS[paper]}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="field">
+                      <label htmlFor="colorMode">Print mode</label>
+                      <select
+                        id="colorMode"
+                        className="select"
+                        value={settings.colorMode}
+                        onChange={(event) => setSettings(updateSettings("colorMode", event.target.value as PrintSettings["colorMode"]))}
+                      >
+                        <option value="color">{COLOR_LABELS.color}</option>
+                        <option value="bw">{COLOR_LABELS.bw}</option>
+                      </select>
+                    </div>
                   </div>
-                  <div className="field">
-                    <label htmlFor="orientation">Orientation</label>
-                    <select
-                      id="orientation"
-                      className="select"
-                      value={settings.orientation}
-                      onChange={(event) => setSettings(updateSettings("orientation", event.target.value as PrintSettings["orientation"]))}
-                    >
-                      <option value="auto">Match photo</option>
-                      <option value="portrait">Portrait</option>
-                      <option value="landscape">Landscape</option>
-                    </select>
+
+                  <div className="field-grid">
+                    <div className="field">
+                      <label htmlFor="fit">Image fit</label>
+                      <select
+                        id="fit"
+                        className="select"
+                        value={settings.fit}
+                        onChange={(event) => setSettings(updateSettings("fit", event.target.value as PrintSettings["fit"]))}
+                      >
+                        <option value="cover">Fill the page (crop edges)</option>
+                        <option value="contain">Fit whole photo</option>
+                      </select>
+                    </div>
+                    <div className="field">
+                      <label htmlFor="orientation">Orientation</label>
+                      <select
+                        id="orientation"
+                        className="select"
+                        value={settings.orientation}
+                        onChange={(event) => setSettings(updateSettings("orientation", event.target.value as PrintSettings["orientation"]))}
+                      >
+                        <option value="auto">Match photo</option>
+                        <option value="portrait">Portrait</option>
+                        <option value="landscape">Landscape</option>
+                      </select>
+                    </div>
+                    <div className="field">
+                      <label htmlFor="layout">Layout</label>
+                      <select
+                        id="layout"
+                        className="select"
+                        value={settings.layout}
+                        onChange={(event) => setSettings(updateSettings("layout", event.target.value as PrintSettings["layout"]))}
+                      >
+                        <option value="one">One photo per page</option>
+                        <option value="contact">Four photos per page</option>
+                      </select>
+                    </div>
+                    <label className="checkbox">
+                      <input
+                        type="checkbox"
+                        checked={settings.border}
+                        onChange={(event) => setSettings(updateSettings("border", event.target.checked))}
+                      />
+                      Add a white border
+                    </label>
                   </div>
-                  <div className="field">
-                    <label htmlFor="layout">Layout</label>
-                    <select
-                      id="layout"
-                      className="select"
-                      value={settings.layout}
-                      onChange={(event) => setSettings(updateSettings("layout", event.target.value as PrintSettings["layout"]))}
-                    >
-                      <option value="one">One photo per page</option>
-                      <option value="contact">Four photos per page</option>
-                    </select>
+
+                  <div className="divider" />
+                  <div className="field-grid">
+                    <div className="field">
+                      <label htmlFor="customerName">Your name <span className="muted">(optional)</span></label>
+                      <input
+                        id="customerName"
+                        className="input"
+                        value={customerName}
+                        maxLength={80}
+                        placeholder="For the order slip"
+                        onChange={(event) => setCustomerName(event.target.value)}
+                      />
+                    </div>
+                    <div className="field">
+                      <label htmlFor="phone">Phone <span className="muted">(optional)</span></label>
+                      <input
+                        id="phone"
+                        className="input"
+                        value={phone}
+                        maxLength={40}
+                        placeholder="For a call when ready"
+                        onChange={(event) => setPhone(event.target.value)}
+                      />
+                    </div>
                   </div>
-                  <label className="checkbox">
-                    <input
-                      type="checkbox"
-                      checked={settings.border}
-                      onChange={(event) => setSettings(updateSettings("border", event.target.checked))}
-                    />
-                    Add a white border
-                  </label>
                 </div>
               </details>
-
-              <div className="divider" />
-              <div className="field-grid">
-                <div className="field">
-                  <label htmlFor="customerName">Your name <span className="muted">(optional)</span></label>
-                  <input
-                    id="customerName"
-                    className="input"
-                    value={customerName}
-                    maxLength={80}
-                    placeholder="For the order slip"
-                    onChange={(event) => setCustomerName(event.target.value)}
-                  />
-                </div>
-                <div className="field">
-                  <label htmlFor="phone">Phone <span className="muted">(optional)</span></label>
-                  <input
-                    id="phone"
-                    className="input"
-                    value={phone}
-                    maxLength={40}
-                    placeholder="For a call when ready"
-                    onChange={(event) => setPhone(event.target.value)}
-                  />
-                </div>
-              </div>
             </div>
           </section>
         </div>

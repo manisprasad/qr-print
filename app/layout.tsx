@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Printer } from "lucide-react";
 
+import ThemeToggle from "@/components/ThemeToggle";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -21,7 +22,8 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
       <head>
         <meta name="page-type" content="software" />
         <meta name="site-kind" content="software" />
-        <meta name="theme-color" content="#f6f5f2" />
+        <meta name="theme-color" content="#fafafa" />
+        <script dangerouslySetInnerHTML={{ __html: "try{const t=localStorage.getItem('qr-theme');const d=t==='dark'||(!t&&window.matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.classList.toggle('dark',d);document.documentElement.style.colorScheme=d?'dark':'light';}catch(e){}" }} />
       </head>
       <body>
         <header className="topbar">
@@ -30,9 +32,12 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
               <span className="brand-mark"><Printer size={18} strokeWidth={2.2} /></span>
               <span>Print<span className="brand-accent">Counter</span></span>
             </Link>
-            <nav className="topnav" aria-label="Main navigation">
-              <Link href="/p">Upload photos</Link>
-            </nav>
+            <div className="header-actions">
+              <nav className="topnav" aria-label="Main navigation">
+                <Link href="/p">Upload photos</Link>
+              </nav>
+              <ThemeToggle />
+            </div>
           </div>
         </header>
         {children}
