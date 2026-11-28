@@ -1,22 +1,24 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   Check,
   Clipboard,
+  Contrast,
+  Crop,
   Download,
   ExternalLink,
   FileText,
   Loader2,
   LogOut,
+  Palette,
   Pause,
   Printer,
   QrCode,
   RefreshCw,
-  Settings2,
-  SlidersHorizontal,
+  X,
 } from "lucide-react";
 
 import { calculateQuote } from "@/lib/pricing";
@@ -26,9 +28,11 @@ import {
   PRINT_SIZES,
   formatMoney,
   isPdfPhoto,
+  type ColorMode,
   type Order,
   type OrderStatus,
   type PaperId,
+  type Photo,
   type PrintSettings,
   type RateCard,
   type ShopSettings,
@@ -36,6 +40,9 @@ import {
 } from "@/lib/types";
 
 type Tab = "queue" | "rates" | "qr" | "activity";
+type Crop = { zoom: number; x: number; y: number };
+
+const DEFAULT_CROP: Crop = { zoom: 1, x: 0.5, y: 0.5 };
 
 interface RateInputs {
   sizes: Record<SizeId, string>;
@@ -103,6 +110,108 @@ function rupeesToCents(value: string): number {
   return Math.max(0, Math.round(Number(value || 0) * 100));
 }
 
+function adminSettings(order: Order): PrintSettings {
+  return { ...order.settings, size: "a4" };
+}
+
+function drawCrop(
+  context: CanvasRenderingContext2D,
+  image: HTMLImageElement,
+  crop: Crop,
+  width: number,
+  height: number,
+) {
+  const ratio = width / height;
+  let cropWidth = image.naturalWidth / crop.zoom;
+  let cropHeight = cropWidth / ratio;
+  if (cropHeight > image.naturalHeight / crop.zoom) {
+    cropHeight = image.naturalHeight / crop.zoom;
+    cropWidth = cropHeight * ratio;
+  }
+  const sourceX = (image.naturalWidth - cropWidth) * crop.x;
+  const sourceY = (image.naturalHeight - cropHeight) * crop.y;
+  context.drawImage(image, sourceX, sourceY, cropWidth, cropHeight, 0, 0, width, height);
+}
+
+async function photoDataUrl(
+  photo: Photo,
+  crop: Crop,
+  grayscale: boolean,
+  width: number,
+  height: number,
+): Promise<string | null> {
+  if (isPdfPhoto(photo)) return null;
+  const src = /\.(jpg|jpeg|png|webp|gif)$/i.test(photo.fileName)
+    ? `/api/files/${photo.fileName}`
+    : photo.url;
+  const response = await fetch(src);
+  if (!response.ok) throw new Error(`Could not load ${photo.originalName}.`);
+  const blob = await response.blob();
+  const objectUrl = URL.createObjectURL(blob);
+  try {
+    const image = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const nextImage = new window.Image();
+      nextImage.onload = () => resolve(nextImage);
+      nextImage.onerror = () => reject(new Error(`Could not read ${photo.originalName}.`));
+      nextImage.src = objectUrl;
+    });
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("Could not prepare this photo.");
+    context.fillStyle = "#fff";
+    context.fillRect(0, 0, width, height);
+    context.filter = `grayscale(${grayscale ? 1 : 0})`;
+    drawCrop(context, image, crop, width, height);
+    return canvas.toDataURL("image/jpeg", 0.92);
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
+async function createOrderPdf(order: Order, crops: Record<number, Crop>): Promise<string> {
+  const { jsPDF } = await import("jspdf");
+  const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
+  const settings = order.settings;
+  const margin = settings.border ? 8 : 0;
+  const printableWidth = 210 - margin * 2;
+  const printableHeight = 297 - margin * 2;
+  const canvasWidth = 1240;
+  const canvasHeight = Math.round((canvasWidth * printableHeight) / printableWidth);
+  let pages = 0;
+
+  for (let copy = 0; copy < settings.copies; copy += 1) {
+    for (const photo of order.photos) {
+      if (pages > 0) doc.addPage();
+      pages += 1;
+      try {
+        const dataUrl = await photoDataUrl(
+          photo,
+          crops[photo.id] ?? DEFAULT_CROP,
+          settings.colorMode === "bw",
+          canvasWidth,
+          canvasHeight,
+        );
+        if (dataUrl) {
+          doc.addImage(dataUrl, "JPEG", margin, margin, printableWidth, printableHeight);
+        } else {
+          throw new Error("PDF photo");
+        }
+      } catch {
+        doc.setFontSize(12);
+        doc.text(`${photo.originalName} could not be added. Open the original file to print it.`, margin + 10, margin + 14);
+      }
+    }
+  }
+
+  if (pages === 0) {
+    doc.setFontSize(14);
+    doc.text("No photos in this order.", margin + 10, margin + 14);
+  }
+  return doc.output("bloburl").toString();
+}
+
 export default function Dashboard({
   initialOrders,
   initialSettings,
@@ -117,7 +226,9 @@ export default function Dashboard({
   const [rateInputs, setRateInputs] = useState(() => rateInputsFrom(initialSettings));
   const [newPassword, setNewPassword] = useState("");
   const [selectedCode, setSelectedCode] = useState<string | null>(initialOrders[0]?.code ?? null);
-  const [draft, setDraft] = useState<PrintSettings | null>(initialOrders[0]?.settings ?? null);
+  const [draft, setDraft] = useState<PrintSettings | null>(
+    initialOrders[0] ? adminSettings(initialOrders[0]) : null,
+  );
   const [dirty, setDirty] = useState(false);
   const [tab, setTab] = useState<Tab>("queue");
   const [busyCode, setBusyCode] = useState("");
@@ -126,6 +237,11 @@ export default function Dashboard({
   const [error, setError] = useState("");
   const [qrSvg, setQrSvg] = useState("");
   const [customerUrl, setCustomerUrl] = useState("");
+  const [crops, setCrops] = useState<Record<number, Crop>>({});
+  const [croppingPhoto, setCroppingPhoto] = useState<Photo | null>(null);
+  const [cropDraft, setCropDraft] = useState<Crop>(DEFAULT_CROP);
+  const [pdfUrl, setPdfUrl] = useState("");
+  const printFrame = useRef<HTMLIFrameElement>(null);
 
   const selected = useMemo(
     () => orders.find((order) => order.code === selectedCode) ?? null,
@@ -155,12 +271,26 @@ export default function Dashboard({
 
   useEffect(() => {
     setDirty(false);
-    setDraft(selected?.settings ?? null);
+    setDraft(selected ? adminSettings(selected) : null);
+    setPdfUrl("");
   }, [selectedCode]);
 
   useEffect(() => {
-    if (!dirty) setDraft(selected?.settings ?? null);
+    if (!dirty) setDraft(selected ? adminSettings(selected) : null);
   }, [selected, dirty]);
+
+  useEffect(() => () => {
+    if (pdfUrl) URL.revokeObjectURL(pdfUrl);
+  }, [pdfUrl]);
+
+  useEffect(() => {
+    if (!croppingPhoto) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setCroppingPhoto(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [croppingPhoto]);
 
   useEffect(() => {
     setCustomerUrl(`${window.location.origin}/p`);
@@ -184,7 +314,7 @@ export default function Dashboard({
     .filter((order) => new Date(order.createdAt).toDateString() === today)
     .reduce((sum, order) => sum + order.total, 0);
   const totalRevenue = completed.reduce((sum, order) => sum + order.total, 0);
-  const effectiveSettings = draft ?? selected?.settings ?? null;
+  const effectiveSettings = draft ?? (selected ? adminSettings(selected) : null);
   const quote = selected && effectiveSettings
     ? calculateQuote(selected.photos.length, effectiveSettings, shop.rates)
     : null;
@@ -201,21 +331,65 @@ export default function Dashboard({
     return data.order;
   }
 
+  async function preparePdf(order: Order) {
+    const url = await createOrderPdf(order, crops);
+    setPdfUrl(url);
+  }
+
   async function acceptOrder(order: Order) {
     setError("");
-    const printWindow = window.open(`/admin/print/${order.code}?autoprint=1`, "_blank");
     setBusyCode(order.code);
     try {
-      const updated = await patchOrder(order.code, "accept");
-      setDraft(updated.settings);
+      await patchOrder(order.code, "update", adminSettings(order));
+      const accepted = await patchOrder(order.code, "accept");
+      setDraft(adminSettings(accepted));
       setDirty(false);
-      setMessage(`${order.code} accepted. Print sheet opened in a new tab.`);
+      await preparePdf(accepted);
+      setMessage(`${order.code} accepted. PDF is ready — click Print PDF.`);
     } catch (caught) {
-      printWindow?.close();
       setError(caught instanceof Error ? caught.message : "Could not accept the order.");
     } finally {
       setBusyCode("");
     }
+  }
+
+  async function prepareOrderPdf() {
+    if (!selected) return;
+    setError("");
+    setBusyCode(selected.code);
+    try {
+      await preparePdf(selected);
+      setMessage(`${selected.code} PDF is ready — click Print PDF.`);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Could not prepare the PDF.");
+    } finally {
+      setBusyCode("");
+    }
+  }
+
+  async function changeColorMode(mode: ColorMode) {
+    if (!selected || !draft || draft.colorMode === mode) return;
+    const next = { ...draft, colorMode: mode };
+    setDraft(next);
+    setDirty(true);
+    setPdfUrl("");
+    setBusyCode(selected.code);
+    setError("");
+    try {
+      const updated = await patchOrder(selected.code, "update", next);
+      setDraft(adminSettings(updated));
+      setDirty(false);
+      setMessage(`Print mode set to ${COLOR_LABELS[mode]}. Charge: ${formatMoney(updated.total)}.`);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Could not change print mode.");
+    } finally {
+      setBusyCode("");
+    }
+  }
+
+  function printPdf() {
+    printFrame.current?.contentWindow?.focus();
+    printFrame.current?.contentWindow?.print();
   }
 
   async function stopOrder(order: Order) {
@@ -239,22 +413,6 @@ export default function Dashboard({
       setMessage(`${order.code} marked as collected.`);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Could not complete the order.");
-    } finally {
-      setBusyCode("");
-    }
-  }
-
-  async function saveAdjustments() {
-    if (!selected || !draft) return;
-    setBusyCode(selected.code);
-    setError("");
-    try {
-      const updated = await patchOrder(selected.code, "update", draft);
-      setDraft(updated.settings);
-      setDirty(false);
-      setMessage(`Settings saved. New charge: ${formatMoney(updated.total)}.`);
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Could not save settings.");
     } finally {
       setBusyCode("");
     }
@@ -294,11 +452,6 @@ export default function Dashboard({
     router.refresh();
   }
 
-  function updateDraft<K extends keyof PrintSettings>(key: K, value: PrintSettings[K]) {
-    setDirty(true);
-    setDraft((previous) => (previous ? { ...previous, [key]: value } : previous));
-  }
-
   function applyRateInputs(next: RateInputs) {
     setRateInputs(next);
     setShopDraft((previous) => ({ ...previous, rates: ratesFromInputs(next) }));
@@ -310,6 +463,19 @@ export default function Dashboard({
     value: string,
   ) {
     applyRateInputs({ ...rateInputs, [path]: { ...rateInputs[path], [key]: value } });
+  }
+
+  function openCrop(photo: Photo) {
+    setCropDraft(crops[photo.id] ?? DEFAULT_CROP);
+    setCroppingPhoto(photo);
+  }
+
+  function saveCrop() {
+    if (!croppingPhoto) return;
+    setCrops((previous) => ({ ...previous, [croppingPhoto.id]: cropDraft }));
+    setPdfUrl("");
+    setCroppingPhoto(null);
+    setMessage(`Crop saved for ${croppingPhoto.originalName}. Prepare the PDF again.`);
   }
 
   return (
@@ -368,7 +534,7 @@ export default function Dashboard({
                         <span className={`badge badge-${order.status}`}>{STATUS_LABELS[order.status]}</span>
                       </div>
                       <div className="queue-meta muted small">
-                        <span>{order.photos.length} photos · {PRINT_SIZES.find((size) => size.id === order.settings.size)?.label}</span>
+                        <span>{order.photos.length} photos · {PRINT_SIZES.find((size) => size.id === adminSettings(order).size)?.label}</span>
                         <span className="money strong">{formatMoney(order.total)}</span>
                       </div>
                       <div className="tiny muted">{order.customerName || "Walk-in"} · {formatTime(order.createdAt)}</div>
@@ -389,106 +555,81 @@ export default function Dashboard({
                       <span className={`badge badge-${selected.status}`}>{STATUS_LABELS[selected.status]}</span>
                     </div>
 
-                    <div className="photo-strip">
+                    <div className="admin-photo-grid">
                       {selected.photos.map((photo) => {
                         const src = photo.url || `/api/files/${photo.fileName}`;
-                        return isPdfPhoto(photo) ? (
-                          <div className="pdf-card" key={photo.id} title={photo.originalName}>
-                            <object
-                              className="pdf-frame"
-                              data={`${src}#toolbar=0&navpanes=0&view=Fit`}
-                              type="application/pdf"
-                              aria-label={photo.originalName}
+                        const isPdf = isPdfPhoto(photo);
+                        const crop = crops[photo.id] ?? DEFAULT_CROP;
+                        return (
+                          <div className="admin-photo-card" key={photo.id}>
+                            <div
+                              className={`admin-photo-frame${draft?.colorMode === "bw" ? " preview-bw" : ""}`}
+                              title={photo.originalName}
                             >
-                              <div className="pdf-preview">
-                                <FileText size={24} />
-                                <span className="tiny">PDF</span>
-                              </div>
-                            </object>
-                            <a className="pdf-card-link" href={src} target="_blank" rel="noreferrer">Open</a>
+                              {isPdf ? (
+                                <object
+                                  className="pdf-frame"
+                                  data={`${src}#toolbar=0&navpanes=0&view=Fit`}
+                                  type="application/pdf"
+                                  aria-label={photo.originalName}
+                                >
+                                  <div className="pdf-preview">
+                                    <FileText size={28} />
+                                    <strong>PDF document</strong>
+                                    <span className="tiny muted">{photo.originalName}</span>
+                                  </div>
+                                </object>
+                              ) : (
+                                <img
+                                  src={src}
+                                  alt={photo.originalName}
+                                  style={{ objectPosition: `${crop.x * 100}% ${crop.y * 100}%` }}
+                                />
+                              )}
+                            </div>
+                            <div className="admin-photo-actions">
+                              {isPdf ? null : (
+                                <button type="button" className="btn btn-secondary btn-sm" onClick={() => openCrop(photo)}>
+                                  <Crop size={14} /> Crop
+                                </button>
+                              )}
+                              <a className="btn btn-ghost btn-sm" href={src} target="_blank" rel="noreferrer">
+                                <ExternalLink size={14} /> Open
+                              </a>
+                            </div>
                           </div>
-                        ) : (
-                          <img
-                            key={photo.id}
-                            src={src}
-                            alt={photo.originalName}
-                            title={photo.originalName}
-                          />
                         );
                       })}
                     </div>
 
                     {draft ? (
-                      <div className="stack">
-                        <div className="spread">
-                          <h3 className="h3"><SlidersHorizontal size={17} style={{ verticalAlign: -3, marginRight: 6 }} />Adjust before printing</h3>
-                          <span className="tiny muted">Charge recalculates on save</span>
+                      <div className="admin-mode-row">
+                        <div>
+                          <h3 className="h3">Print mode</h3>
+                          <span className="tiny muted">
+                            A4 by default · customer chose {COLOR_LABELS[selected.settings.colorMode]}
+                          </span>
                         </div>
-                        <div className="field-grid">
-                          <div className="field">
-                            <label htmlFor="admin-size">Size</label>
-                            <select id="admin-size" className="select" value={draft.size} onChange={(event) => updateDraft("size", event.target.value as SizeId)}>
-                              {PRINT_SIZES.map((size) => <option key={size.id} value={size.id}>{size.label}</option>)}
-                            </select>
-                          </div>
-                          <div className="field">
-                            <label htmlFor="admin-copies">Copies</label>
-                            <select id="admin-copies" className="select" value={draft.copies} onChange={(event) => updateDraft("copies", Number(event.target.value))}>
-                              {Array.from({ length: 50 }, (_, index) => index + 1).map((count) => <option key={count} value={count}>{count}</option>)}
-                            </select>
-                          </div>
-                          <div className="field">
-                            <label htmlFor="admin-mode">Mode</label>
-                            <select id="admin-mode" className="select" value={draft.colorMode} onChange={(event) => updateDraft("colorMode", event.target.value as PrintSettings["colorMode"])}>
-                              <option value="color">{COLOR_LABELS.color}</option>
-                              <option value="bw">{COLOR_LABELS.bw}</option>
-                            </select>
-                          </div>
-                          <div className="field">
-                            <label htmlFor="admin-paper">Paper</label>
-                            <select id="admin-paper" className="select" value={draft.paper} onChange={(event) => updateDraft("paper", event.target.value as PaperId)}>
-                              {(Object.keys(PAPER_LABELS) as PaperId[]).map((paper) => <option key={paper} value={paper}>{PAPER_LABELS[paper]}</option>)}
-                            </select>
-                          </div>
-                          <div className="field">
-                            <label htmlFor="admin-fit">Image fit</label>
-                            <select id="admin-fit" className="select" value={draft.fit} onChange={(event) => updateDraft("fit", event.target.value as PrintSettings["fit"])}>
-                              <option value="cover">Fill page (crop)</option>
-                              <option value="contain">Fit whole photo</option>
-                            </select>
-                          </div>
-                          <div className="field">
-                            <label htmlFor="admin-orientation">Orientation</label>
-                            <select id="admin-orientation" className="select" value={draft.orientation} onChange={(event) => updateDraft("orientation", event.target.value as PrintSettings["orientation"])}>
-                              <option value="auto">Match photo</option>
-                              <option value="portrait">Portrait</option>
-                              <option value="landscape">Landscape</option>
-                            </select>
-                          </div>
-                          <div className="field">
-                            <label htmlFor="admin-layout">Layout</label>
-                            <select id="admin-layout" className="select" value={draft.layout} onChange={(event) => updateDraft("layout", event.target.value as PrintSettings["layout"])}>
-                              <option value="one">One photo per page</option>
-                              <option value="contact">Four photos per page</option>
-                            </select>
-                          </div>
-                          <label className="checkbox">
-                            <input type="checkbox" checked={draft.border} onChange={(event) => updateDraft("border", event.target.checked)} />
-                            White border
-                          </label>
-                          <div className="field">
-                            <label htmlFor="admin-brightness">Brightness · {draft.brightness}%</label>
-                            <input id="admin-brightness" className="range" type="range" min={40} max={160} value={draft.brightness} onChange={(event) => updateDraft("brightness", Number(event.target.value))} />
-                          </div>
-                          <div className="field">
-                            <label htmlFor="admin-contrast">Contrast · {draft.contrast}%</label>
-                            <input id="admin-contrast" className="range" type="range" min={40} max={160} value={draft.contrast} onChange={(event) => updateDraft("contrast", Number(event.target.value))} />
-                          </div>
+                        <div className="mode-toggle">
+                          <button
+                            type="button"
+                            className="mode-toggle-button"
+                            aria-pressed={draft.colorMode === "color"}
+                            onClick={() => changeColorMode("color")}
+                            disabled={Boolean(busyCode)}
+                          >
+                            <Palette size={15} /> Colour
+                          </button>
+                          <button
+                            type="button"
+                            className="mode-toggle-button"
+                            aria-pressed={draft.colorMode === "bw"}
+                            onClick={() => changeColorMode("bw")}
+                            disabled={Boolean(busyCode)}
+                          >
+                            <Contrast size={15} /> Black &amp; white
+                          </button>
                         </div>
-                        <button className="btn btn-secondary btn-sm" onClick={saveAdjustments} disabled={busyCode === selected.code}>
-                          {busyCode === selected.code ? <Loader2 size={15} className="spin" /> : <Settings2 size={15} />}
-                          Save & recalculate
-                        </button>
                       </div>
                     ) : null}
 
@@ -510,14 +651,21 @@ export default function Dashboard({
                       {selected.status === "pending" ? (
                         <button className="btn btn-primary" onClick={() => acceptOrder(selected)} disabled={Boolean(busyCode)}>
                           {busyCode === selected.code ? <Loader2 size={16} className="spin" /> : <Printer size={16} />}
-                          {busyCode === selected.code ? "Accepting…" : "Accept & print"}
+                          {busyCode === selected.code ? "Preparing…" : "Accept & prepare PDF"}
                         </button>
                       ) : null}
                       {selected.status === "printing" ? (
                         <>
-                          <button className="btn btn-primary" onClick={() => window.open(`/admin/print/${selected.code}`, "_blank")}>
-                            <Printer size={16} /> Open print sheet
-                          </button>
+                          {pdfUrl ? (
+                            <button className="btn btn-primary" onClick={printPdf}>
+                              <Printer size={16} /> Print PDF
+                            </button>
+                          ) : (
+                            <button className="btn btn-primary" onClick={prepareOrderPdf} disabled={Boolean(busyCode)}>
+                              {busyCode === selected.code ? <Loader2 size={16} className="spin" /> : <FileText size={16} />}
+                              Prepare PDF
+                            </button>
+                          )}
                           <button className="btn btn-success" onClick={() => completeOrder(selected)} disabled={Boolean(busyCode)}>
                             <Check size={16} /> Mark collected
                           </button>
@@ -535,6 +683,23 @@ export default function Dashboard({
                         <span className="muted small">This order is closed. Select another order to continue.</span>
                       ) : null}
                     </div>
+
+                    {pdfUrl && selected.status === "printing" ? (
+                      <div className="pdf-panel">
+                        <div className="spread">
+                          <div>
+                            <h3 className="h3">Print-ready PDF</h3>
+                            <span className="tiny muted">
+                              A4 · {COLOR_LABELS[draft?.colorMode ?? selected.settings.colorMode]}
+                            </span>
+                          </div>
+                          <a className="btn btn-secondary btn-sm" href={pdfUrl} download={`${selected.code}.pdf`}>
+                            <Download size={14} /> Download
+                          </a>
+                        </div>
+                        <iframe ref={printFrame} src={pdfUrl} title={`${selected.code} print PDF`} />
+                      </div>
+                    ) : null}
                   </div>
                 ) : (
                   <div className="empty" style={{ margin: 24 }}>Select an order to review its photos, settings and charge.</div>
@@ -677,6 +842,88 @@ export default function Dashboard({
           ) : null}
         </div>
       </div>
+
+      {croppingPhoto ? (
+        <div className="editor-overlay" onMouseDown={(event) => event.target === event.currentTarget && setCroppingPhoto(null)}>
+          <div className="editor-modal" role="dialog" aria-modal="true" aria-label="Crop photo">
+            <div className="editor-head">
+              <div>
+                <h2 className="card-title">Crop photo</h2>
+                <p className="card-sub">{croppingPhoto.originalName}</p>
+              </div>
+              <button type="button" className="editor-close" aria-label="Close crop editor" onClick={() => setCroppingPhoto(null)}>
+                <X size={18} />
+              </button>
+            </div>
+            <div className="editor-body">
+              <div className="editor-preview">
+                <img
+                  src={croppingPhoto.url || `/api/files/${croppingPhoto.fileName}`}
+                  alt="Crop preview"
+                  className={draft?.colorMode === "bw" ? "preview-bw" : undefined}
+                  style={{
+                    objectPosition: `${cropDraft.x * 100}% ${cropDraft.y * 100}%`,
+                    transform: `scale(${cropDraft.zoom})`,
+                  }}
+                />
+              </div>
+              <div className="editor-controls">
+                <div className="field">
+                  <label htmlFor="crop-zoom">Zoom · {Math.round(cropDraft.zoom * 100)}%</label>
+                  <input
+                    id="crop-zoom"
+                    className="range"
+                    type="range"
+                    min={1}
+                    max={2.5}
+                    step={0.05}
+                    value={cropDraft.zoom}
+                    onChange={(event) => setCropDraft({ ...cropDraft, zoom: Number(event.target.value) })}
+                  />
+                </div>
+                <div className="field">
+                  <label htmlFor="crop-x">Horizontal position · {Math.round(cropDraft.x * 100)}%</label>
+                  <input
+                    id="crop-x"
+                    className="range"
+                    type="range"
+                    min={0}
+                    max={1}
+                    step={0.01}
+                    value={cropDraft.x}
+                    onChange={(event) => setCropDraft({ ...cropDraft, x: Number(event.target.value) })}
+                  />
+                </div>
+                <div className="field">
+                  <label htmlFor="crop-y">Vertical position · {Math.round(cropDraft.y * 100)}%</label>
+                  <input
+                    id="crop-y"
+                    className="range"
+                    type="range"
+                    min={0}
+                    max={1}
+                    step={0.01}
+                    value={cropDraft.y}
+                    onChange={(event) => setCropDraft({ ...cropDraft, y: Number(event.target.value) })}
+                  />
+                </div>
+                <span className="hint">The crop applies to this photo only. Regenerate the PDF after changing it.</span>
+              </div>
+            </div>
+            <div className="editor-footer">
+              <button type="button" className="btn btn-ghost" onClick={() => setCropDraft(DEFAULT_CROP)}>
+                Reset
+              </button>
+              <div className="editor-footer-actions">
+                <button type="button" className="btn btn-secondary" onClick={() => setCroppingPhoto(null)}>Cancel</button>
+                <button type="button" className="btn btn-primary" onClick={saveCrop}>
+                  <Check size={16} /> Save crop
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </main>
   );
 }
