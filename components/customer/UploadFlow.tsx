@@ -302,11 +302,18 @@ export default function UploadFlow() {
                     return (
                       <div className="upload-preview" key={`${preview.file.name}-${index}`}>
                         {isPdf ? (
-                          <div className="pdf-preview">
-                            <FileText size={34} />
-                            <strong>PDF document</strong>
-                            <span className="tiny muted">{preview.file.name}</span>
-                          </div>
+                          <object
+                            className="pdf-frame"
+                            data={`${preview.url}#toolbar=0&navpanes=0&view=Fit`}
+                            type="application/pdf"
+                            aria-label={preview.file.name}
+                          >
+                            <div className="pdf-preview">
+                              <FileText size={34} />
+                              <strong>PDF document</strong>
+                              <span className="tiny muted">{preview.file.name}</span>
+                            </div>
+                          </object>
                         ) : (
                           <img
                             src={preview.url}

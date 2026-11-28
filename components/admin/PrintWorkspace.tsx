@@ -162,11 +162,18 @@ export default function PrintWorkspace({ order, autoPrint }: { order: Order; aut
               {page.photos.map((photo) => (
                 <div className="print-photo" key={photo.id}>
                   {isPdfPhoto(photo) ? (
-                    <div className="pdf-print-note">
-                      <FileText size={34} />
-                      <strong>PDF document</strong>
-                      <span className="tiny">{photo.originalName}</span>
-                    </div>
+                    <object
+                      className="pdf-frame"
+                      data={`${photo.url || `/api/files/${photo.fileName}`}#toolbar=0&navpanes=0&view=Fit`}
+                      type="application/pdf"
+                      aria-label={photo.originalName}
+                    >
+                      <div className="pdf-print-note">
+                        <FileText size={34} />
+                        <strong>PDF document</strong>
+                        <span className="tiny">{photo.originalName}</span>
+                      </div>
+                    </object>
                   ) : (
                     <img src={photo.url || `/api/files/${photo.fileName}`} alt={photo.originalName} />
                   )}

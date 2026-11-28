@@ -393,17 +393,20 @@ export default function Dashboard({
                       {selected.photos.map((photo) => {
                         const src = photo.url || `/api/files/${photo.fileName}`;
                         return isPdfPhoto(photo) ? (
-                          <a
-                            className="pdf-card"
-                            key={photo.id}
-                            href={src}
-                            target="_blank"
-                            rel="noreferrer"
-                            title={photo.originalName}
-                          >
-                            <FileText size={24} />
-                            <span className="tiny">PDF</span>
-                          </a>
+                          <div className="pdf-card" key={photo.id} title={photo.originalName}>
+                            <object
+                              className="pdf-frame"
+                              data={`${src}#toolbar=0&navpanes=0&view=Fit`}
+                              type="application/pdf"
+                              aria-label={photo.originalName}
+                            >
+                              <div className="pdf-preview">
+                                <FileText size={24} />
+                                <span className="tiny">PDF</span>
+                              </div>
+                            </object>
+                            <a className="pdf-card-link" href={src} target="_blank" rel="noreferrer">Open</a>
+                          </div>
                         ) : (
                           <img
                             key={photo.id}

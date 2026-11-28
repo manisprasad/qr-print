@@ -266,6 +266,8 @@ img { max-width: 100%; display: block; }
 .upload-preview { position: relative; aspect-ratio: 4 / 3; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface-2); overflow: hidden; }
 .upload-preview img { width: 100%; height: 100%; object-fit: contain; }
 .preview-bw { filter: grayscale(1); transition: filter 160ms ease; }
+.pdf-frame { width: 100%; height: 100%; border: 0; background: #fff; }
+.upload-preview .pdf-frame, .pdf-card .pdf-frame, .print-photo .pdf-frame { pointer-events: none; }
 .pdf-preview { width: 100%; height: 100%; display: grid; place-content: center; justify-items: center; gap: 6px; padding: 18px; text-align: center; color: var(--ink-2); }
 .pdf-preview .tiny { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .upload-preview-actions { position: absolute; right: 10px; bottom: 10px; display: flex; gap: 8px; }
@@ -332,8 +334,9 @@ img { max-width: 100%; display: block; }
 .detail { padding: 24px; display: grid; gap: 20px; }
 .photo-strip { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; }
 .photo-strip img { width: 96px; height: 96px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); }
-.pdf-card { flex: none; width: 96px; height: 96px; display: grid; place-content: center; justify-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2); color: var(--ink-2); text-decoration: none; }
-.pdf-card:hover { border-color: var(--accent); color: var(--ink); }
+.pdf-card { position: relative; flex: none; width: 96px; height: 96px; overflow: hidden; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+.pdf-card:hover { border-color: var(--accent); }
+.pdf-card-link { position: absolute; right: 4px; bottom: 4px; padding: 3px 6px; border-radius: 5px; background: var(--ink); color: var(--surface); font-size: 10px; font-weight: 700; text-decoration: none; }
 .actions { display: flex; gap: 10px; flex-wrap: wrap; }
 
 .qr-card { padding: 24px; display: grid; gap: 16px; justify-items: center; text-align: center; }
