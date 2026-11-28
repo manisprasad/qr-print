@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Contrast, FileText, ImagePlus, Loader2, Palette, Pencil, Printer, RotateCcw, X } from "lucide-react";
+import { Contrast, ImagePlus, Loader2, Palette, Pencil, Printer, RotateCcw, X } from "lucide-react";
 
 import ImageEditorModal from "@/components/customer/ImageEditorModal";
 import {
@@ -14,12 +14,56 @@ import {
   type Quote,
 } from "@/lib/types";
 
-const ALLOWED_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif", "application/pdf"];
+const ALLOWED_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"];
+const PDF_TYPE = "application/pdf";
 const MAX_FILES = 20;
 const MAX_SIZE = 20 * 1024 * 1024;
 
 type Ticket = { code: string; total: number; status: string };
 type EditingPhoto = { index: number; file: File } | null;
+
+function isPdfFile(file: File): boolean {
+  return file.type === PDF_TYPE || file.name.toLowerCase().endsWith(".pdf");
+}
+
+async function pdfPagesToImages(file: File): Promise<File[]> {
+  const pdfjs = await import("pdfjs-dist");
+  pdfjs.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
+  const task = pdfjs.getDocument({ data: await file.arrayBuffer() });
+  const pdfDoc = await task.promise;
+  const images: File[] = [];
+  const baseName = file.name.replace(/\.pdf$/i, "") || "pdf-page";
+
+  try {
+    for (let pageNumber = 1; pageNumber <= pdfDoc.numPages && images.length < MAX_FILES; pageNumber += 1) {
+      const page = await pdfDoc.getPage(pageNumber);
+      const baseViewport = page.getViewport({ scale: 1 });
+      const scale = Math.min(2.2, 1800 / Math.max(baseViewport.width, baseViewport.height));
+      const viewport = page.getViewport({ scale });
+      const canvas = document.createElement("canvas");
+      const context = canvas.getContext("2d");
+      if (!context) continue;
+      canvas.width = Math.floor(viewport.width);
+      canvas.height = Math.floor(viewport.height);
+      context.fillStyle = "#fff";
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      await page.render({ canvas, viewport }).promise;
+      const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.92));
+      if (blob) {
+        images.push(
+          new File([blob], `${baseName}-page-${pageNumber}.jpg`, {
+            type: "image/jpeg",
+            lastModified: Date.now(),
+          }),
+        );
+      }
+    }
+  } finally {
+    await task.destroy();
+  }
+
+  return images;
+}
 
 function updateSettings<K extends keyof PrintSettings>(key: K, value: PrintSettings[K]) {
   return (previous: PrintSettings) => ({ ...previous, [key]: value });
@@ -48,6 +92,8 @@ export default function UploadFlow() {
   const [dragActive, setDragActive] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [converting, setConverting] = useState(false);
   const [ticket, setTicket] = useState<Ticket | null>(null);
   const [editing, setEditing] = useState<EditingPhoto>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -111,15 +157,55 @@ export default function UploadFlow() {
     };
   }, [ticket?.code]);
 
-  function addFiles(incoming: FileList | File[]) {
+  async function addFiles(incoming: FileList | File[]) {
+    if (converting) return;
     setError("");
+    setNotice("");
     const list = Array.from(incoming);
-    const valid = list.filter((file) => ALLOWED_TYPES.includes(file.type) && file.size <= MAX_SIZE);
-    if (valid.length !== list.length) {
+    const converted: File[] = [];
+    let skipped = 0;
+    let pdfPages = 0;
+    const hasPdf = list.some(isPdfFile);
+
+    if (hasPdf) setConverting(true);
+    try {
+      for (const file of list) {
+        if (isPdfFile(file)) {
+          if (file.size > MAX_SIZE) {
+            skipped += 1;
+            continue;
+          }
+          try {
+            const pages = await pdfPagesToImages(file);
+            if (pages.length === 0) {
+              skipped += 1;
+              continue;
+            }
+            converted.push(...pages);
+            pdfPages += pages.length;
+          } catch {
+            skipped += 1;
+          }
+          continue;
+        }
+        if (ALLOWED_TYPES.includes(file.type) && file.size <= MAX_SIZE) {
+          converted.push(file);
+        } else {
+          skipped += 1;
+        }
+      }
+    } finally {
+      if (hasPdf) setConverting(false);
+    }
+
+    if (skipped > 0) {
       setError("Some files were skipped. Use JPG, PNG, WebP, GIF or PDF under 20 MB.");
     }
+    if (pdfPages > 0) {
+      setNotice(`Converted ${pdfPages} PDF ${pdfPages === 1 ? "page" : "pages"} into images.`);
+    }
     setFiles((previous) => {
-      const combined = [...previous, ...valid];
+      const combined = [...previous, ...converted];
       if (combined.length > MAX_FILES) {
         setError(`You can add up to ${MAX_FILES} files in one order.`);
         return combined.slice(0, MAX_FILES);
@@ -247,10 +333,14 @@ export default function UploadFlow() {
               <div
                 className={`dropzone${isEmpty ? " dropzone-empty" : ""}${dragActive ? " active" : ""}`}
                 role="button"
-                tabIndex={0}
-                aria-label={isEmpty ? "Upload your photo here" : "Add more photos"}
-                onClick={() => fileInput.current?.click()}
+                tabIndex={converting ? -1 : 0}
+                aria-disabled={converting}
+                aria-label={converting ? "Converting PDF pages" : isEmpty ? "Upload your photo here" : "Add more photos"}
+                onClick={() => {
+                  if (!converting) fileInput.current?.click();
+                }}
                 onKeyDown={(event) => {
+                  if (converting) return;
                   if (event.key === "Enter" || event.key === " ") {
                     event.preventDefault();
                     fileInput.current?.click();
@@ -258,27 +348,35 @@ export default function UploadFlow() {
                 }}
                 onDragOver={(event) => {
                   event.preventDefault();
-                  setDragActive(true);
+                  if (!converting) setDragActive(true);
                 }}
                 onDragLeave={() => setDragActive(false)}
                 onDrop={(event) => {
                   event.preventDefault();
                   setDragActive(false);
-                  addFiles(event.dataTransfer.files);
+                  void addFiles(event.dataTransfer.files);
                 }}
               >
                 <div className="stack" style={{ justifyItems: "center", gap: 8 }}>
-                  <ImagePlus size={isEmpty ? 48 : 32} color="var(--accent)" />
+                  {converting ? (
+                    <Loader2 className="spin" size={isEmpty ? 48 : 32} color="var(--accent)" />
+                  ) : (
+                    <ImagePlus size={isEmpty ? 48 : 32} color="var(--accent)" />
+                  )}
                   <div>
-                    <strong className="dropzone-title">{isEmpty ? "Upload your photo here" : "Add more photos"}</strong>
+                    <strong className="dropzone-title">
+                      {converting ? "Converting PDF pages…" : isEmpty ? "Upload your photo here" : "Add more photos"}
+                    </strong>
                     <div className="small muted">
-                      {isEmpty
-                        ? "Drag and drop photos or a PDF here, or click to browse"
-                        : "or choose more from your device"}
+                      {converting
+                        ? "Please wait, each page will be added as an image"
+                        : isEmpty
+                          ? "Drag and drop photos or a PDF here — PDFs are split into images"
+                          : "or choose more from your device"}
                     </div>
                   </div>
                   <span className="btn btn-secondary btn-sm" aria-hidden="true">
-                    {isEmpty ? "Choose photos" : "Add photos"}
+                    {converting ? "Converting…" : isEmpty ? "Choose photos" : "Add photos"}
                   </span>
                   <input
                     ref={fileInput}
@@ -288,7 +386,7 @@ export default function UploadFlow() {
                     hidden
                     onClick={(event) => event.stopPropagation()}
                     onChange={(event) => {
-                      if (event.target.files) addFiles(event.target.files);
+                      if (event.target.files) void addFiles(event.target.files);
                       event.target.value = "";
                     }}
                   />
@@ -297,44 +395,21 @@ export default function UploadFlow() {
               {previews.length > 0 ? (
                 <div className="upload-preview-grid">
                   {previews.map((preview, index) => {
-                    const isPdf =
-                      preview.file.type === "application/pdf" || preview.file.name.toLowerCase().endsWith(".pdf");
                     return (
                       <div className="upload-preview" key={`${preview.file.name}-${index}`}>
-                        {isPdf ? (
-                          <object
-                            className="pdf-frame"
-                            data={`${preview.url}#toolbar=0&navpanes=0&view=Fit`}
-                            type="application/pdf"
-                            aria-label={preview.file.name}
-                          >
-                            <div className="pdf-preview">
-                              <FileText size={34} />
-                              <strong>PDF document</strong>
-                              <span className="tiny muted">{preview.file.name}</span>
-                            </div>
-                          </object>
-                        ) : (
-                          <img
-                            src={preview.url}
-                            alt={preview.file.name}
-                            className={settings.colorMode === "bw" ? "preview-bw" : undefined}
-                          />
-                        )}
+                        <img
+                          src={preview.url}
+                          alt={preview.file.name}
+                          className={settings.colorMode === "bw" ? "preview-bw" : undefined}
+                        />
                         <div className="upload-preview-actions">
-                          {isPdf ? (
-                            <a className="photo-edit" href={preview.url} target="_blank" rel="noreferrer">
-                              <FileText size={15} /> View
-                            </a>
-                          ) : (
-                            <button
-                              type="button"
-                              className="photo-edit"
-                              onClick={() => setEditing({ index, file: preview.file })}
-                            >
-                              <Pencil size={15} /> Edit
-                            </button>
-                          )}
+                          <button
+                            type="button"
+                            className="photo-edit"
+                            onClick={() => setEditing({ index, file: preview.file })}
+                          >
+                            <Pencil size={15} /> Edit
+                          </button>
                           <button
                             type="button"
                             className="photo-remove"
@@ -349,6 +424,7 @@ export default function UploadFlow() {
                   })}
                 </div>
               ) : null}
+              {notice ? <div className="notice">{notice}</div> : null}
               {error ? <div className="notice notice-error">{error}</div> : null}
             </div>
           </section>
