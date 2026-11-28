@@ -19,6 +19,8 @@ import {
   QrCode,
   RefreshCw,
   X,
+  ZoomIn,
+  ZoomOut,
 } from "lucide-react";
 
 import { calculateQuote } from "@/lib/pricing";
@@ -41,8 +43,16 @@ import {
 
 type Tab = "queue" | "rates" | "qr" | "activity";
 type Crop = { zoom: number; x: number; y: number };
+type CropGesture =
+  | { mode: "drag"; startX: number; startY: number; crop: Crop }
+  | { mode: "pinch"; distance: number; zoom: number }
+  | null;
 
 const DEFAULT_CROP: Crop = { zoom: 1, x: 0.5, y: 0.5 };
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value));
+}
 
 interface RateInputs {
   sizes: Record<SizeId, string>;
@@ -240,8 +250,13 @@ export default function Dashboard({
   const [crops, setCrops] = useState<Record<number, Crop>>({});
   const [croppingPhoto, setCroppingPhoto] = useState<Photo | null>(null);
   const [cropDraft, setCropDraft] = useState<Crop>(DEFAULT_CROP);
+  const [cropImageSize, setCropImageSize] = useState({ width: 0, height: 0 });
+  const [cropBoxSize, setCropBoxSize] = useState({ width: 0, height: 0 });
   const [pdfUrl, setPdfUrl] = useState("");
   const printFrame = useRef<HTMLIFrameElement>(null);
+  const cropArea = useRef<HTMLDivElement>(null);
+  const cropPointers = useRef(new Map<number, { x: number; y: number }>());
+  const cropGesture = useRef<CropGesture>(null);
 
   const selected = useMemo(
     () => orders.find((order) => order.code === selectedCode) ?? null,
@@ -290,6 +305,30 @@ export default function Dashboard({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
+  }, [croppingPhoto]);
+
+  useEffect(() => {
+    if (!croppingPhoto) {
+      cropPointers.current.clear();
+      cropGesture.current = null;
+      return;
+    }
+    const image = new window.Image();
+    image.onload = () => setCropImageSize({ width: image.naturalWidth, height: image.naturalHeight });
+    image.src = croppingPhoto.url || `/api/files/${croppingPhoto.fileName}`;
+    return () => {
+      image.onload = null;
+    };
+  }, [croppingPhoto]);
+
+  useEffect(() => {
+    if (!croppingPhoto || !cropArea.current) return;
+    const node = cropArea.current;
+    const measure = () => setCropBoxSize({ width: node.clientWidth, height: node.clientHeight });
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
   }, [croppingPhoto]);
 
   useEffect(() => {
@@ -467,6 +506,7 @@ export default function Dashboard({
 
   function openCrop(photo: Photo) {
     setCropDraft(crops[photo.id] ?? DEFAULT_CROP);
+    setCropImageSize({ width: 0, height: 0 });
     setCroppingPhoto(photo);
   }
 
@@ -476,6 +516,101 @@ export default function Dashboard({
     setPdfUrl("");
     setCroppingPhoto(null);
     setMessage(`Crop saved for ${croppingPhoto.originalName}. Prepare the PDF again.`);
+  }
+
+  function getCropMetrics() {
+    if (!cropImageSize.width || !cropImageSize.height || !cropBoxSize.width || !cropBoxSize.height) return null;
+    const sourceAspect = cropImageSize.width / cropImageSize.height;
+    const boxAspect = cropBoxSize.width / cropBoxSize.height;
+    const baseWidth = sourceAspect > boxAspect ? cropBoxSize.height * sourceAspect : cropBoxSize.width;
+    const baseHeight = sourceAspect > boxAspect ? cropBoxSize.height : cropBoxSize.width / sourceAspect;
+    const displayWidth = baseWidth * cropDraft.zoom;
+    const displayHeight = baseHeight * cropDraft.zoom;
+    return {
+      displayWidth,
+      displayHeight,
+      maxX: Math.max(0, displayWidth - cropBoxSize.width),
+      maxY: Math.max(0, displayHeight - cropBoxSize.height),
+    };
+  }
+
+  function changeZoom(delta: number) {
+    setCropDraft((previous) => ({ ...previous, zoom: clamp(previous.zoom + delta, 1, 2.5) }));
+  }
+
+  function handleCropPointerDown(event: React.PointerEvent<HTMLDivElement>) {
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    cropPointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (cropPointers.current.size === 1) {
+      cropGesture.current = {
+        mode: "drag",
+        startX: event.clientX,
+        startY: event.clientY,
+        crop: { ...cropDraft },
+      };
+    } else if (cropPointers.current.size === 2) {
+      const [first, second] = Array.from(cropPointers.current.values());
+      cropGesture.current = {
+        mode: "pinch",
+        distance: Math.hypot(first.x - second.x, first.y - second.y),
+        zoom: cropDraft.zoom,
+      };
+    }
+  }
+
+  function handleCropPointerMove(event: React.PointerEvent<HTMLDivElement>) {
+    if (!cropPointers.current.has(event.pointerId)) return;
+    event.preventDefault();
+    cropPointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    const metrics = getCropMetrics();
+    if (!metrics) return;
+
+    if (cropPointers.current.size >= 2 && cropGesture.current?.mode === "pinch") {
+      const startZoom = cropGesture.current.zoom;
+      const startDistance = Math.max(1, cropGesture.current.distance);
+      const [first, second] = Array.from(cropPointers.current.values());
+      const distance = Math.max(1, Math.hypot(first.x - second.x, first.y - second.y));
+      setCropDraft((previous) => ({
+        ...previous,
+        zoom: clamp(startZoom * (distance / startDistance), 1, 2.5),
+      }));
+      return;
+    }
+
+    if (cropGesture.current?.mode === "drag") {
+      const startCrop = cropGesture.current.crop;
+      const dx = event.clientX - cropGesture.current.startX;
+      const dy = event.clientY - cropGesture.current.startY;
+      setCropDraft((previous) => ({
+        ...previous,
+        x: clamp(startCrop.x - dx / Math.max(1, metrics.maxX), 0, 1),
+        y: clamp(startCrop.y - dy / Math.max(1, metrics.maxY), 0, 1),
+      }));
+    }
+  }
+
+  function handleCropPointerUp(event: React.PointerEvent<HTMLDivElement>) {
+    cropPointers.current.delete(event.pointerId);
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+    if (cropPointers.current.size === 1) {
+      const remaining = Array.from(cropPointers.current.values())[0];
+      cropGesture.current = {
+        mode: "drag",
+        startX: remaining.x,
+        startY: remaining.y,
+        crop: { ...cropDraft },
+      };
+    } else if (cropPointers.current.size === 0) {
+      cropGesture.current = null;
+    }
+  }
+
+  function handleCropWheel(event: React.WheelEvent<HTMLDivElement>) {
+    event.preventDefault();
+    changeZoom(event.deltaY < 0 ? 0.08 : -0.08);
   }
 
   return (
@@ -855,61 +990,56 @@ export default function Dashboard({
                 <X size={18} />
               </button>
             </div>
-            <div className="editor-body">
-              <div className="editor-preview">
-                <img
-                  src={croppingPhoto.url || `/api/files/${croppingPhoto.fileName}`}
-                  alt="Crop preview"
-                  className={draft?.colorMode === "bw" ? "preview-bw" : undefined}
-                  style={{
-                    objectPosition: `${cropDraft.x * 100}% ${cropDraft.y * 100}%`,
-                    transform: `scale(${cropDraft.zoom})`,
-                  }}
-                />
-              </div>
-              <div className="editor-controls">
-                <div className="field">
-                  <label htmlFor="crop-zoom">Zoom · {Math.round(cropDraft.zoom * 100)}%</label>
-                  <input
-                    id="crop-zoom"
-                    className="range"
-                    type="range"
-                    min={1}
-                    max={2.5}
-                    step={0.05}
-                    value={cropDraft.zoom}
-                    onChange={(event) => setCropDraft({ ...cropDraft, zoom: Number(event.target.value) })}
-                  />
+            {(() => {
+              const metrics = getCropMetrics();
+              return (
+                <div className="crop-layout">
+                  <div
+                    ref={cropArea}
+                    className="crop-stage"
+                    role="application"
+                    aria-label="Drag photo to crop"
+                    onPointerDown={handleCropPointerDown}
+                    onPointerMove={handleCropPointerMove}
+                    onPointerUp={handleCropPointerUp}
+                    onPointerCancel={handleCropPointerUp}
+                    onWheel={handleCropWheel}
+                  >
+                    {metrics ? (
+                      <img
+                        src={croppingPhoto.url || `/api/files/${croppingPhoto.fileName}`}
+                        alt="Crop preview"
+                        className="crop-image"
+                        draggable={false}
+                        style={{
+                          width: metrics.displayWidth,
+                          height: metrics.displayHeight,
+                          transform: `translate(${-metrics.maxX * cropDraft.x}px, ${-metrics.maxY * cropDraft.y}px)`,
+                          filter: draft?.colorMode === "bw" ? "grayscale(1)" : undefined,
+                        }}
+                      />
+                    ) : (
+                      <div className="crop-loading">Loading photo…</div>
+                    )}
+                    <div className="crop-grid" aria-hidden="true" />
+                  </div>
+                  <div className="crop-controls">
+                    <span className="editor-label">Crop</span>
+                    <span className="small muted">Drag the photo to reposition it. Pinch or scroll to zoom.</span>
+                    <span className="tiny muted">Zoom · {Math.round(cropDraft.zoom * 100)}%</span>
+                    <div className="row">
+                      <button type="button" className="btn btn-secondary btn-sm" onClick={() => changeZoom(-0.12)}>
+                        <ZoomOut size={15} /> Zoom out
+                      </button>
+                      <button type="button" className="btn btn-secondary btn-sm" onClick={() => changeZoom(0.12)}>
+                        <ZoomIn size={15} /> Zoom in
+                      </button>
+                    </div>
+                    <span className="hint">The crop applies to this photo only. Regenerate the PDF after changing it.</span>
+                  </div>
                 </div>
-                <div className="field">
-                  <label htmlFor="crop-x">Horizontal position · {Math.round(cropDraft.x * 100)}%</label>
-                  <input
-                    id="crop-x"
-                    className="range"
-                    type="range"
-                    min={0}
-                    max={1}
-                    step={0.01}
-                    value={cropDraft.x}
-                    onChange={(event) => setCropDraft({ ...cropDraft, x: Number(event.target.value) })}
-                  />
-                </div>
-                <div className="field">
-                  <label htmlFor="crop-y">Vertical position · {Math.round(cropDraft.y * 100)}%</label>
-                  <input
-                    id="crop-y"
-                    className="range"
-                    type="range"
-                    min={0}
-                    max={1}
-                    step={0.01}
-                    value={cropDraft.y}
-                    onChange={(event) => setCropDraft({ ...cropDraft, y: Number(event.target.value) })}
-                  />
-                </div>
-                <span className="hint">The crop applies to this photo only. Regenerate the PDF after changing it.</span>
-              </div>
-            </div>
+              );
+            })()}
             <div className="editor-footer">
               <button type="button" className="btn btn-ghost" onClick={() => setCropDraft(DEFAULT_CROP)}>
                 Reset
