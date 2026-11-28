@@ -24,6 +24,20 @@ function updateSettings<K extends keyof PrintSettings>(key: K, value: PrintSetti
   return (previous: PrintSettings) => ({ ...previous, [key]: value });
 }
 
+function QuoteLines({ quote }: { quote: Quote | null }) {
+  if (!quote) return <div className="empty">Add photos to see the price.</div>;
+  return (
+    <>
+      {quote.lines.map((line) => (
+        <div className="quote-line" key={line.label}>
+          <span>{line.label}</span>
+          <span className="money">{formatMoney(line.amount)}</span>
+        </div>
+      ))}
+    </>
+  );
+}
+
 export default function UploadFlow({ shop }: { shop: ShopSettings }) {
   const [files, setFiles] = useState<File[]>([]);
   const [settings, setSettings] = useState<PrintSettings>(DEFAULT_SETTINGS);
@@ -177,7 +191,7 @@ export default function UploadFlow({ shop }: { shop: ShopSettings }) {
   }
 
   return (
-    <main className="shell">
+    <main className="shell upload-shell">
       <div className="page-head">
         <p className="eyebrow">{shop.shopName}</p>
         <h1 className="h1">Upload your photos. We handle the print.</h1>
@@ -425,24 +439,13 @@ export default function UploadFlow({ shop }: { shop: ShopSettings }) {
           </section>
         </div>
 
-        <aside className="card card-pad stack" style={{ alignSelf: "start", position: "sticky", top: 88 }}>
+        <aside className="card card-pad stack desktop-summary" style={{ alignSelf: "start", position: "sticky", top: 88 }}>
           <div>
             <h2 className="card-title">Order summary</h2>
             <p className="card-sub">Charge is calculated from your choices.</p>
           </div>
           <div className="quote">
-            {quote ? (
-              <>
-                {quote.lines.map((line) => (
-                  <div className="quote-line" key={line.label}>
-                    <span>{line.label}</span>
-                    <span className="money">{formatMoney(line.amount)}</span>
-                  </div>
-                ))}
-              </>
-            ) : (
-              <div className="empty">Add photos to see the price.</div>
-            )}
+            <QuoteLines quote={quote} />
             <div className="quote-total">
               <span>Total</span>
               <span className="money big-money">{formatMoney(quote?.total ?? 0)}</span>
@@ -460,6 +463,35 @@ export default function UploadFlow({ shop }: { shop: ShopSettings }) {
             You will get an order code to show at the counter. Payment happens there.
           </p>
         </aside>
+      </div>
+
+      <div className="mobile-checkout">
+        <div className="mobile-checkout-inner">
+          <details className="mobile-summary">
+            <summary>
+              <span className="mobile-summary-title">
+                <strong>Order summary</strong>
+                <span className="tiny muted">{files.length} {files.length === 1 ? "photo" : "photos"}</span>
+              </span>
+              <span className="mobile-summary-total money">{formatMoney(quote?.total ?? 0)}</span>
+            </summary>
+            <div className="mobile-summary-body quote">
+              <QuoteLines quote={quote} />
+              <div className="quote-total">
+                <span>Total</span>
+                <span className="money">{formatMoney(quote?.total ?? 0)}</span>
+              </div>
+            </div>
+          </details>
+          <button
+            className="btn btn-primary btn-block"
+            disabled={files.length === 0 || submitting}
+            onClick={submitOrder}
+          >
+            {submitting ? <Loader2 size={17} className="spin" /> : <Printer size={17} />}
+            {submitting ? "Placing order…" : "Place print order"}
+          </button>
+        </div>
       </div>
     </main>
   );
