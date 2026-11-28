@@ -11,7 +11,6 @@ import {
   formatMoney,
   type PrintSettings,
   type Quote,
-  type ShopSettings,
 } from "@/lib/types";
 
 const ALLOWED_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"];
@@ -38,7 +37,7 @@ function QuoteLines({ quote }: { quote: Quote | null }) {
   );
 }
 
-export default function UploadFlow({ shop }: { shop: ShopSettings }) {
+export default function UploadFlow() {
   const [files, setFiles] = useState<File[]>([]);
   const [settings, setSettings] = useState<PrintSettings>(DEFAULT_SETTINGS);
   const [customerName, setCustomerName] = useState("");
@@ -192,10 +191,8 @@ export default function UploadFlow({ shop }: { shop: ShopSettings }) {
 
   return (
     <main className="shell upload-shell">
-      <div className="page-head">
-        <p className="eyebrow">{shop.shopName}</p>
-        <h1 className="h1">Upload your photos. We handle the print.</h1>
-        <p className="lede">{shop.tagline} Choose your options below and bring the order code to the counter.</p>
+      <div className="page-head compact">
+        <h1 className="h1">Upload photo</h1>
       </div>
 
       <div className="grid grid-2">

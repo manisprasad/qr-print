@@ -108,6 +108,7 @@ img { max-width: 100%; display: block; }
 .footer-inner { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
 
 .page-head { padding: 54px 0 26px; }
+.page-head.compact { padding: 28px 0 18px; }
 .eyebrow { color: var(--accent-dark); font-size: 12px; letter-spacing: 0.12em; text-transform: uppercase; font-weight: 800; margin: 0 0 10px; }
 .h1 { font-size: clamp(34px, 4.6vw, 58px); line-height: 1.03; letter-spacing: -0.045em; margin: 0; font-weight: 780; }
 .h2 { font-size: clamp(23px, 2.4vw, 32px); line-height: 1.15; letter-spacing: -0.035em; margin: 0; font-weight: 750; }
