@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Check, Contrast, ImagePlus, Loader2, Palette, Pencil, Printer, RotateCcw, X } from "lucide-react";
+import { Contrast, ImagePlus, Loader2, Palette, Pencil, Printer, RotateCcw, X } from "lucide-react";
 
 import ImageEditorModal from "@/components/customer/ImageEditorModal";
 import {
@@ -172,6 +172,23 @@ export default function UploadFlow() {
     setError("");
   }
 
+  const modePicker = (className: string) => (
+    <div className={className} role="group" aria-label="Print type">
+      {(["color", "bw"] as const).map((mode) => (
+        <button
+          type="button"
+          key={mode}
+          className="mode-toggle-button"
+          aria-pressed={settings.colorMode === mode}
+          onClick={() => setSettings(updateSettings("colorMode", mode))}
+        >
+          {mode === "color" ? <Palette size={15} aria-hidden="true" /> : <Contrast size={15} aria-hidden="true" />}
+          {COLOR_LABELS[mode]}
+        </button>
+      ))}
+    </div>
+  );
+
   if (ticket) {
     const statusLabel: Record<string, string> = {
       pending: "Waiting at the counter",
@@ -282,37 +299,7 @@ export default function UploadFlow() {
           </section>
 
           <section className="card">
-            <div className="card-head">
-              <div>
-                <h2 className="card-title">2. Print type</h2>
-                <p className="card-sub">Pick one. Everything else is optional.</p>
-              </div>
-            </div>
             <div className="card-pad stack">
-              <div className="mode-picker" role="group" aria-label="Print type">
-                {(["color", "bw"] as const).map((mode) => {
-                  const active = settings.colorMode === mode;
-                  return (
-                    <button
-                      type="button"
-                      key={mode}
-                      className="mode-button"
-                      aria-pressed={active}
-                      onClick={() => setSettings(updateSettings("colorMode", mode))}
-                    >
-                      <span className="mode-icon" aria-hidden="true">
-                        {mode === "color" ? <Palette size={24} /> : <Contrast size={24} />}
-                      </span>
-                      <span className="mode-copy">
-                        <strong>{COLOR_LABELS[mode]}</strong>
-                        <span>{mode === "color" ? "Full colour print" : "Classic monochrome"}</span>
-                      </span>
-                      {active ? <Check size={18} className="mode-check" aria-hidden="true" /> : null}
-                    </button>
-                  );
-                })}
-              </div>
-
               <details className="more-settings">
                 <summary>More settings</summary>
                 <div className="more-settings-body">
@@ -354,18 +341,6 @@ export default function UploadFlow() {
                         {(Object.keys(PAPER_LABELS) as (keyof typeof PAPER_LABELS)[]).map((paper) => (
                           <option key={paper} value={paper}>{PAPER_LABELS[paper]}</option>
                         ))}
-                      </select>
-                    </div>
-                    <div className="field">
-                      <label htmlFor="colorMode">Print mode</label>
-                      <select
-                        id="colorMode"
-                        className="select"
-                        value={settings.colorMode}
-                        onChange={(event) => setSettings(updateSettings("colorMode", event.target.value as PrintSettings["colorMode"]))}
-                      >
-                        <option value="color">{COLOR_LABELS.color}</option>
-                        <option value="bw">{COLOR_LABELS.bw}</option>
                       </select>
                     </div>
                   </div>
@@ -461,6 +436,7 @@ export default function UploadFlow() {
               <span className="money big-money">{formatMoney(quote?.total ?? 0)}</span>
             </div>
           </div>
+          {modePicker("mode-toggle desktop-mode-picker")}
           <button
             className="btn btn-primary btn-block"
             disabled={files.length === 0 || submitting}
@@ -493,20 +469,7 @@ export default function UploadFlow() {
               </div>
             </div>
           </details>
-          <div className="mobile-mode-picker" role="group" aria-label="Print type">
-            {(["color", "bw"] as const).map((mode) => (
-              <button
-                type="button"
-                key={mode}
-                className="mobile-mode-button"
-                aria-pressed={settings.colorMode === mode}
-                onClick={() => setSettings(updateSettings("colorMode", mode))}
-              >
-                {mode === "color" ? <Palette size={15} aria-hidden="true" /> : <Contrast size={15} aria-hidden="true" />}
-                {COLOR_LABELS[mode]}
-              </button>
-            ))}
-          </div>
+          {modePicker("mode-toggle mobile-mode-picker")}
           <button
             className="btn btn-primary btn-block"
             disabled={files.length === 0 || submitting}
