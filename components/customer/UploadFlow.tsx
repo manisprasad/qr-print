@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Check, Contrast, ImagePlus, Loader2, Palette, Printer, RotateCcw, X } from "lucide-react";
+import { Check, Contrast, ImagePlus, Loader2, Palette, Pencil, Printer, RotateCcw, X } from "lucide-react";
 
+import ImageEditorModal from "@/components/customer/ImageEditorModal";
 import {
   COLOR_LABELS,
   DEFAULT_SETTINGS,
@@ -18,6 +19,7 @@ const MAX_FILES = 20;
 const MAX_SIZE = 20 * 1024 * 1024;
 
 type Ticket = { code: string; total: number; status: string };
+type EditingPhoto = { index: number; file: File } | null;
 
 function updateSettings<K extends keyof PrintSettings>(key: K, value: PrintSettings[K]) {
   return (previous: PrintSettings) => ({ ...previous, [key]: value });
@@ -47,6 +49,7 @@ export default function UploadFlow() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [ticket, setTicket] = useState<Ticket | null>(null);
+  const [editing, setEditing] = useState<EditingPhoto>(null);
   const fileInput = useRef<HTMLInputElement>(null);
 
   const previews = useMemo(
@@ -129,6 +132,13 @@ export default function UploadFlow() {
     setFiles((previous) => previous.filter((_, position) => position !== index));
   }
 
+  function applyEdit(editedFile: File) {
+    if (!editing) return;
+    setFiles((previous) => previous.map((file, index) => (index === editing.index ? editedFile : file)));
+    setEditing(null);
+    setError("");
+  }
+
   async function submitOrder() {
     if (files.length === 0) return;
     setSubmitting(true);
@@ -154,6 +164,7 @@ export default function UploadFlow() {
   function reset() {
     setTicket(null);
     setFiles([]);
+    setEditing(null);
     setSettings(DEFAULT_SETTINGS);
     setCustomerName("");
     setPhone("");
@@ -197,7 +208,7 @@ export default function UploadFlow() {
 
       <div className="grid grid-2">
         <div className="stack">
-          <section className="card">
+          <section className="card upload-card">
             <div className="card-pad stack">
               <div
                 className={`dropzone${dragActive ? " active" : ""}`}
@@ -239,18 +250,27 @@ export default function UploadFlow() {
                 </div>
               </div>
               {previews.length > 0 ? (
-                <div className="thumb-grid">
+                <div className="upload-preview-grid">
                   {previews.map((preview, index) => (
-                    <div className="thumb" key={`${preview.file.name}-${index}`}>
+                    <div className="upload-preview" key={`${preview.file.name}-${index}`}>
                       <img src={preview.url} alt={preview.file.name} />
-                      <button
-                        type="button"
-                        className="thumb-remove"
-                        aria-label={`Remove ${preview.file.name}`}
-                        onClick={() => removeFile(index)}
-                      >
-                        <X size={14} />
-                      </button>
+                      <div className="upload-preview-actions">
+                        <button
+                          type="button"
+                          className="photo-edit"
+                          onClick={() => setEditing({ index, file: preview.file })}
+                        >
+                          <Pencil size={15} /> Edit
+                        </button>
+                        <button
+                          type="button"
+                          className="photo-remove"
+                          aria-label={`Remove ${preview.file.name}`}
+                          onClick={() => removeFile(index)}
+                        >
+                          <X size={15} />
+                        </button>
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -473,6 +493,20 @@ export default function UploadFlow() {
               </div>
             </div>
           </details>
+          <div className="mobile-mode-picker" role="group" aria-label="Print type">
+            {(["color", "bw"] as const).map((mode) => (
+              <button
+                type="button"
+                key={mode}
+                className="mobile-mode-button"
+                aria-pressed={settings.colorMode === mode}
+                onClick={() => setSettings(updateSettings("colorMode", mode))}
+              >
+                {mode === "color" ? <Palette size={15} aria-hidden="true" /> : <Contrast size={15} aria-hidden="true" />}
+                {COLOR_LABELS[mode]}
+              </button>
+            ))}
+          </div>
           <button
             className="btn btn-primary btn-block"
             disabled={files.length === 0 || submitting}
@@ -483,6 +517,10 @@ export default function UploadFlow() {
           </button>
         </div>
       </div>
+
+      {editing ? (
+        <ImageEditorModal file={editing.file} onCancel={() => setEditing(null)} onApply={applyEdit} />
+      ) : null}
     </main>
   );
 }
