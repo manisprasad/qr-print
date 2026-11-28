@@ -198,13 +198,6 @@ export default function UploadFlow() {
       <div className="grid grid-2">
         <div className="stack">
           <section className="card">
-            <div className="card-head">
-              <div>
-                <h2 className="card-title">1. Add photos</h2>
-                <p className="card-sub">JPG, PNG, WebP or GIF · up to 20 photos · 20 MB each</p>
-              </div>
-              <span className="badge badge-pending">{files.length} added</span>
-            </div>
             <div className="card-pad stack">
               <div
                 className={`dropzone${dragActive ? " active" : ""}`}
