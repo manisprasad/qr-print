@@ -281,7 +281,11 @@ export default function UploadFlow() {
                 <div className="upload-preview-grid">
                   {previews.map((preview, index) => (
                     <div className="upload-preview" key={`${preview.file.name}-${index}`}>
-                      <img src={preview.url} alt={preview.file.name} />
+                      <img
+                        src={preview.url}
+                        alt={preview.file.name}
+                        className={settings.colorMode === "bw" ? "preview-bw" : undefined}
+                      />
                       <div className="upload-preview-actions">
                         <button
                           type="button"
@@ -497,7 +501,12 @@ export default function UploadFlow() {
       )}
 
       {editing ? (
-        <ImageEditorModal file={editing.file} onCancel={() => setEditing(null)} onApply={applyEdit} />
+        <ImageEditorModal
+          file={editing.file}
+          previewGrayscale={settings.colorMode === "bw"}
+          onCancel={() => setEditing(null)}
+          onApply={applyEdit}
+        />
       ) : null}
     </main>
   );

@@ -99,10 +99,12 @@ function buildEditedCanvas(
 
 export default function ImageEditorModal({
   file,
+  previewGrayscale = false,
   onCancel,
   onApply,
 }: {
   file: File;
+  previewGrayscale?: boolean;
   onCancel: () => void;
   onApply: (file: File) => void;
 }) {
@@ -202,7 +204,11 @@ export default function ImageEditorModal({
 
         <div className="editor-body">
           <div className="editor-preview">
-            {preview ? <img src={preview} alt="Edited preview" /> : <div className="empty">Loading photo…</div>}
+            {preview ? (
+              <img src={preview} alt="Edited preview" className={previewGrayscale ? "preview-bw" : undefined} />
+            ) : (
+              <div className="empty">Loading photo…</div>
+            )}
           </div>
 
           <div className="editor-controls">
